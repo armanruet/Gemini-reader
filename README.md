@@ -1,46 +1,108 @@
+<div align="center">
+
+<img src="./build/icon.png" width="104" height="104" alt="Gemini Reader App Icon" />
+
 # Gemini Reader
 
-An ultra-lightweight native macOS desktop reader for **PDFs**, **DOCX**, **Markdown**, and **public webpages**, powered by **macOS `WKWebView` + a compiled Rust backend** (`src-tauri/`), **Google Gemini API**, and **local `llama.cpp` models**.
+**An ultra-lightweight native macOS multimodal reader for PDFs, DOCX, Markdown, and webpages—powered by Google Gemini & local `llama.cpp`.**
+
+[![macOS](https://img.shields.io/badge/macOS-12%2B%20Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/armanruet/Gemini-reader/releases/latest)
+[![Architecture](https://img.shields.io/badge/Core-Rust%20%2B%20WKWebView-dea584?style=flat-square&logo=rust&logoColor=white)](#architecture)
+[![App Size](https://img.shields.io/badge/Download-~6.1%20MB%20zip-2ea44f?style=flat-square)](#download--install-macos)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](./LICENSE)
+
+[Features](#features) · [Download & Install](#download--install-macos) · [Local `llama.cpp`](#using-local-llamacpp-models) · [Shortcuts](#keyboard-shortcuts) · [Architecture](#architecture) · [Build from Source](#build-from-source)
+
+</div>
 
 ---
 
-## Highlights
+## Why Gemini Reader?
 
-- **Ultra-Low Memory Footprint (~12 MB App Bundle / ~11–13 MB Rust Core RSS):**
-  - Zero Electron, zero bundled Chromium, zero Node.js runtime, and zero Next.js server in production.
-  - Uses macOS's shared system **WebKit (`WKWebView`)** + a compiled **Rust** (`axum` + `rusqlite` + `reqwest`) backend.
-  - Single shared `IntersectionObserver` (`300px` window) renders only the visible PDF page + 1 immediate neighbor at `1.8x` Balanced Retina DPI, completely unmounting off-screen `<canvas>`, `<svg>`, and text-layer DOM nodes and calling `page.cleanup()`.
-  - HTTP `206` byte-range PDF streaming and on-demand PDF text extraction (runs only when chatting with a local `llama.cpp` model).
-- **Multimodal Gemini + Local `llama.cpp`:**
-  - Native **Gemini Files API** multimodal PDF vision (reads charts, tables, diagrams, and equations directly).
-  - **Snip-to-Ask (`S`)** to crop any region of a page and ask about figures or formulas.
-  - Inline **Explain / Simplify / Define** selection popovers—automatically routed to your active model (Gemini or local `llama.cpp`).
-  - Clickable `[p. X]` page citations in chat responses.
-  - Out-of-the-box local **`llama.cpp` (`llama-server`)** support (`http://127.0.0.1:8080`) for 100% offline/private reading.
-- **Rich Reading & Annotation Experience:**
-  - **Multi-Format & In-Place Link Browsing:** Read PDFs, DOCX (with embedded images), Markdown + KaTeX math, and public webpages. Clicking links opens them **in-place** inside the same reader view with `← Back to Original` and scroll position restoration.
-  - **Visual Annotations & Trackpad Pinch-to-Zoom:** Smooth macOS trackpad pinch-to-zoom, plus persistent highlights (`H`), underlines (`U`), rectangles, circles, and arrows in 4 colors.
-  - **Immersive Reading Mode (`I`):** 4 reading themes (*Paper*, *Sepia*, *Night*, *Contrast*), adjustable typography, resizable/collapsible sidebars, and **Paragraph Focus (`j` / `k`)**.
-  - **Portable Bundles (`.greader`):** Save (`⌘S`) and reopen (`⌘O`, drag-and-drop, or Finder double-click) single-file `.greader` bundles containing the original document, all visual annotations, and full chat history.
-  - **Spend Guardrail & Live Memory Meter:** Built-in monthly EUR API spend tracker (default €3.00 notification threshold) + live `WebKit + Rust Core` RAM meter in **Settings (`⌘,`)**.
+Most desktop AI document readers ship a full Electron/Chromium runtime and eat **300–600 MB of RAM** before you even open a PDF. **Gemini Reader** takes a different approach:
+
+- **No Electron, no bundled Chromium, no Node.js runtime, and no Next.js server** in production.
+- Built on macOS's native shared **WebKit (`WKWebView`)** + a stripped, compiled **Rust** backend (`axum` + `rusqlite` + `reqwest`).
+- **~12 MB** `.app` bundle (**~6.1 MB** compressed download) and **~11–13 MB** Rust core RSS.
+- Designed for crisp Retina PDF reading, multimodal figure/chart Q&A, visual annotations, and portable `.greader` study bundles.
+
+---
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Multimodal Gemini + Local <code>llama.cpp</code></h3>
+      <ul>
+        <li><strong>Native Gemini Files API Vision:</strong> Reads PDF pages, charts, tables, diagrams, and equations directly.</li>
+        <li><strong>Snip-to-Ask (<code>S</code>):</strong> Draw a box over any chart, formula, or figure to ask your model about it.</li>
+        <li><strong>Inline Popover Actions:</strong> Highlight text to <em>Explain</em>, <em>Simplify</em>, or <em>Define</em>—automatically routed to your active model (Gemini or local <code>llama.cpp</code>).</li>
+        <li><strong>Clickable Citations:</strong> Jump straight to referenced pages via <code>[p. X]</code> links in answers.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>High-Craft Reading &amp; Annotations</h3>
+      <ul>
+        <li><strong>Multi-Format Viewer:</strong> Open PDFs, DOCX (with embedded images), Markdown + KaTeX math, and public webpages.</li>
+        <li><strong>In-Place Link Browsing:</strong> Clicking links opens webpages inside the same reader view with <code>← Back to Original</code> and scroll restoration.</li>
+        <li><strong>Visual Annotations:</strong> Persistent highlights (<code>H</code>), underlines (<code>U</code>), rectangles, circles, and arrows in 4 colors.</li>
+        <li><strong>Trackpad Pinch-to-Zoom:</strong> Smooth native WebKit pinch-to-zoom and crisp <code>1.8×</code> Balanced Retina rendering.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Immersive Mode &amp; Flexible Workspace</h3>
+      <ul>
+        <li><strong>Immersive Reading Mode (<code>I</code>):</strong> Distraction-free reading with 4 themes (<em>Paper</em>, <em>Sepia</em>, <em>Night</em>, <em>Contrast</em>) and typography controls.</li>
+        <li><strong>Paragraph Focus:</strong> Step paragraph by paragraph with <code>j</code> / <code>k</code>.</li>
+        <li><strong>Resizable &amp; Collapsible Panes:</strong> Hide the library sidebar and freely adjust reader, chat, and composer widths.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Portable Bundles &amp; Budget Guardrails</h3>
+      <ul>
+        <li><strong><code>.greader</code> Portable Bundles:</strong> Save (<code>⌘S</code>) and reopen (<code>⌘O</code>, drag-and-drop, or Finder double-click) a single file containing the document, all annotations, and full chat history.</li>
+        <li><strong>Monthly Spend Guardrail:</strong> Live EUR API usage tracker (default <strong>€3.00</strong> limit) with native macOS notifications.</li>
+        <li><strong>Live Memory Meter:</strong> Inspect real-time <code>WebKit + Rust Core</code> RAM usage in Settings (<code>⌘,</code>).</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Download & Install (macOS)
 
+> [!NOTE]
 > **System Requirements:** macOS 12.0 (Monterey) or later on **Apple Silicon (`arm64` — M1 / M2 / M3 / M4)**.
 
-1. Go to the [**Releases**](../../releases) page and download the latest `Gemini-Reader-v*-macOS-arm64.zip`.
-2. Unzip the archive and drag **`Gemini Reader.app`** into your **`/Applications`** folder.
-3. **First-Launch Gatekeeper Note (Unsigned Open-Source App):**
-   Because this app is distributed for free without an Apple Developer ID notarization certificate, macOS Gatekeeper may show an *"unverified developer"* or *"app is damaged"* prompt when downloaded from a browser. Run this command once in **Terminal** to clear the download quarantine flag:
+1. Open the [**Latest Release**](https://github.com/armanruet/Gemini-reader/releases/latest) and download **`Gemini-Reader-v0.2.0-macOS-arm64.zip`**.
+2. Unzip the archive and drag **`Gemini Reader.app`** into **`/Applications`**.
+3. **First-launch Gatekeeper step (unsigned open-source app):**
+   Because this free release is not notarized with a paid Apple Developer ID certificate, macOS Gatekeeper blocks browser-downloaded apps until you clear the quarantine attribute once in **Terminal**:
    ```bash
    xattr -cr "/Applications/Gemini Reader.app"
    ```
-   *(Alternatively, Control-click / Right-click `Gemini Reader.app` → **Open**, or allow it in **System Settings → Privacy & Security → Open Anyway**.)*
-4. Launch **Gemini Reader**, press **`⌘,`** (or click the gear icon) to open **Settings**, and configure your AI provider:
-   - **Google Gemini API:** Paste your API key from [Google AI Studio](https://aistudio.google.com/api-keys) (stored locally on your Mac in `~/Library/Application Support/Gemini Reader/`).
-   - **Local `llama.cpp` (Optional):** Start `llama-server` locally (default `http://127.0.0.1:8080`) and select any detected `llama.cpp` model from the model dropdown in the chat header.
+   *(Alternatively: Right-click `Gemini Reader.app` → **Open**, or allow it under **System Settings → Privacy & Security → Open Anyway**.)*
+4. Launch **Gemini Reader**, press **`⌘,`** to open **Settings**, and add your **Google Gemini API Key** from [Google AI Studio](https://aistudio.google.com/api-keys)—or connect a local `llama.cpp` server below.
+
+---
+
+## Using Local `llama.cpp` Models
+
+Gemini Reader supports any OpenAI-compatible **`llama-server`** instance for 100% private, zero-cost offline reading:
+
+1. Start `llama-server` locally (for example on port `8080`):
+   ```bash
+   llama-server -m /path/to/your-model.gguf --port 8080
+   ```
+2. Open **Gemini Reader** and select any detected `llama.cpp` model from the model dropdown in the chat header (or configure a custom endpoint URL in **Settings `⌘,`**).
+3. Chat, **Explain**, **Simplify**, and **Define** all automatically route to your selected local model—zero Gemini API calls are made while a local model is active.
+
+> [!TIP]
+> PDF text extraction runs **on-demand** only when chatting with a local model, keeping memory usage minimal during normal reading and Gemini vision sessions.
 
 ---
 
@@ -50,51 +112,82 @@ An ultra-lightweight native macOS desktop reader for **PDFs**, **DOCX**, **Markd
 | :--- | :--- |
 | `⌘O` | Open a `.greader` portable bundle |
 | `⌘S` | Save current document + annotations + chat as a `.greader` bundle |
-| `⌘,` | Open Settings (API key, `llama.cpp` URL, EUR budget alert, live RAM meter) |
-| `H` / `U` | Toggle Highlight / Underline annotation tool (on PDFs) |
-| `S` | Snip-to-Ask region selection tool |
+| `⌘,` | Open Settings (Gemini API key, `llama.cpp` URL, EUR spend alert, RAM meter) |
+| `H` / `U` | Toggle Highlight / Underline annotation tool on PDFs |
+| `S` | Snip-to-Ask region capture tool |
 | `I` | Toggle Immersive Reading Mode |
 | `j` / `k` | Next / Previous paragraph in Paragraph Focus mode |
-| `Trackpad Pinch` or `⌘+` / `⌘-` | Smooth zoom in / zoom out |
+| `Pinch` or `⌘+` / `⌘-` | Smooth zoom in / zoom out |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["macOS WKWebView UI\n(Static React + PDF.js)"] <-->|"Local HTTP + SSE\n+ HTTP 206 Range Streaming"| Rust["Compiled Rust Core\n(tao + wry + axum + rusqlite)"]
+  Rust -->|"Multimodal Files API\n& Streaming Chat"| Gemini["Google Gemini API"]
+  Rust -->|"OpenAI-Compatible\nLocal Inference"| Llama["Local llama.cpp\n(127.0.0.1:8080)"]
+  Rust <--> Storage["~/Library/Application Support/Gemini Reader\n(SQLite DB, Files, .env.local)"]
+  Rust <--> Bundle[".greader Portable Bundles\n(Document + Annotations + Chat)"]
+```
+
+**Memory Engineering Highlights:**
+- Single shared `IntersectionObserver` (`300px` lookahead) renders only the active PDF page and its immediate neighbor, fully unmounting off-screen `<canvas>`, `<svg>`, and text layers and calling `page.cleanup()`.
+- HTTP `206` byte-range streaming avoids loading entire multi-hundred-page PDFs into browser memory at once.
+- Rust release profile compiled with `opt-level = "s"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, and `strip = true`.
 
 ---
 
 ## Build from Source
 
 ### Prerequisites
-- **macOS 12+** (Xcode Command Line Tools: `xcode-select --install`)
+- **macOS 12+** with Xcode Command Line Tools (`xcode-select --install`)
 - **Node.js 20+** and **npm**
 - **Rust & Cargo** ([rustup.rs](https://rustup.rs/))
 
-### 1. Install Dependencies
+### Build Steps
 ```bash
 git clone https://github.com/armanruet/Gemini-reader.git
 cd Gemini-reader
 npm install
-```
-
-### 2. Build the Native macOS `.app` Bundle
-```bash
 npm run desktop:build
 ```
-This exports the static frontend (`out/`), compiles the stripped native Rust binary (`src-tauri/target/release/gemini-reader`), and packages **`dist/mac-arm64/Gemini Reader.app`**.
 
-To package a distributable `.zip` for macOS Releases (preserving executable permissions and bundle metadata):
+This exports the static UI (`out/`), compiles the stripped native Rust binary (`src-tauri/target/release/gemini-reader`), and bundles **`dist/mac-arm64/Gemini Reader.app`**.
+
+To package a macOS-safe `.zip` for GitHub Releases (preserving executable permissions and bundle metadata):
 ```bash
 ditto -c -k --sequesterRsrc --keepParent \
   "dist/mac-arm64/Gemini Reader.app" \
   "dist/Gemini-Reader-macOS-arm64.zip"
 ```
 
+<details>
+<summary><strong>Project Structure</strong></summary>
+
+```text
+Gemini-reader/
+├── src/                  # Static React / Next.js UI, PDF.js viewer, annotations, chat panel
+├── src-tauri/            # Compiled Rust macOS host (WKWebView, menus, Axum API, SQLite, DOCX/web ingest, .greader bundles)
+├── scripts/              # macOS .app bundler, PDF.js worker copy, and .icns icon generator
+├── build/                # Native macOS app icon assets (icon.png, icon.icns)
+├── .env.example          # Optional local environment template
+└── LICENSE               # MIT License
+```
+
+</details>
+
 ---
 
 ## Privacy & Local Storage
 
-All documents, annotations, chat histories, usage counters, and your `.env.local` API key stay locally on your Mac inside:
+Everything stays on your Mac inside:
 ```text
 ~/Library/Application Support/Gemini Reader/
 ```
-No telemetry or analytics servers exist—network requests are made exclusively from your Mac to `generativelanguage.googleapis.com` (when using Gemini models), your configured local `llama.cpp` endpoint, or public webpage URLs you explicitly open in the reader.
+- **No telemetry, analytics, or third-party backend.**
+- Network requests are sent **only** from your Mac to `generativelanguage.googleapis.com` (when using Gemini models), your local `llama.cpp` server, or public webpage URLs you explicitly open in the reader.
 
 ---
 
