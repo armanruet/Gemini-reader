@@ -1,0 +1,34 @@
+{
+  "name": "gemini-reader",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Lightweight native macOS multimodal reader powered by Tauri v2, Rust, Gemini, and llama.cpp.",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "lint": "tsc --noEmit",
+    "desktop:build": "next build && RUSTFLAGS=\"--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME=~\" CFLAGS=\"-ffile-prefix-map=$PWD=. -ffile-prefix-map=$HOME=~\" cargo build --release --manifest-path src-tauri/Cargo.toml && node scripts/bundle-macos-app.mjs",
+    "postinstall": "node scripts/copy-pdf-worker.mjs"
+  },
+  "dependencies": {
+    "katex": "^0.16.21",
+    "lucide-react": "^0.475.0",
+    "next": "^15.2.0",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@tailwindcss/typography": "^0.5.16",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0"
+  }
+}

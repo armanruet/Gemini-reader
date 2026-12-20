@@ -1,0 +1,220 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Iowan Old Style", "New York", Charter, Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Reader Theme Tokens */
+[data-reader-theme="paper"] {
+  --bg-app: #f4f2ed;
+  --bg-surface: #fbfaf7;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #edeae2;
+  --border-color: #e3dfd5;
+  --text-primary: #1c1e21;
+  --text-secondary: #5a5f69;
+  --text-muted: #848994;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --pdf-backdrop: #e9e6de;
+}
+
+[data-reader-theme="sepia"] {
+  --bg-app: #ebe2ce;
+  --bg-surface: #f5eedc;
+  --bg-elevated: #faf5e8;
+  --bg-subtle: #e3d7be;
+  --border-color: #d7c9ab;
+  --text-primary: #34281c;
+  --text-secondary: #685641;
+  --text-muted: #8e7a61;
+  --accent: #b45309;
+  --accent-soft: rgba(180, 83, 9, 0.12);
+  --pdf-backdrop: #dfd3ba;
+}
+
+[data-reader-theme="night"] {
+  --bg-app: #101216;
+  --bg-surface: #161920;
+  --bg-elevated: #1e222b;
+  --bg-subtle: #252a35;
+  --border-color: #2c3240;
+  --text-primary: #e6e9ef;
+  --text-secondary: #a1a9b8;
+  --text-muted: #6f7787;
+  --accent: #60a5fa;
+  --accent-soft: rgba(96, 165, 250, 0.15);
+  --pdf-backdrop: #0d0f13;
+}
+
+[data-reader-theme="contrast"] {
+  --bg-app: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-elevated: #141414;
+  --bg-subtle: #1f1f1f;
+  --border-color: #333333;
+  --text-primary: #ffffff;
+  --text-secondary: #d4d4d4;
+  --text-muted: #a3a3a3;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.2);
+  --pdf-backdrop: #000000;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+/* Native macOS Electron window dragging */
+.app-drag-region {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag,
+.app-drag-region button,
+.app-drag-region input,
+.app-drag-region select,
+.app-drag-region a {
+  -webkit-app-region: no-drag;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
+}
+
+/* PDF.js TextLayer alignment */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+}
+
+.textLayer span,
+.textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer ::selection {
+  background: rgba(37, 99, 235, 0.28);
+}
+
+/* Article reading prose refinements */
+.reader-prose {
+  color: var(--text-primary);
+}
+
+.reader-prose h1,
+.reader-prose h2,
+.reader-prose h3,
+.reader-prose h4,
+.reader-prose strong,
+.reader-prose b {
+  color: var(--text-primary);
+}
+
+.reader-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.reader-prose blockquote {
+  border-left-color: var(--accent);
+  color: var(--text-secondary);
+}
+
+.reader-prose code {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.3rem;
+  font-size: 0.88em;
+}
+
+.reader-prose pre {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+}
+
+.reader-prose pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.reader-prose img {
+  border-radius: 0.6rem;
+  max-width: 100%;
+  height: auto;
+  margin-top: 1.25rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--border-color);
+  cursor: zoom-in;
+}
+
+.reader-prose table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.reader-prose th,
+.reader-prose td {
+  border: 1px solid var(--border-color);
+  padding: 0.5rem 0.75rem;
+}
+
+/* Immersive Paragraph Focus Mode */
+.paragraph-focus-active p,
+.paragraph-focus-active li,
+.paragraph-focus-active blockquote,
+.paragraph-focus-active pre,
+.paragraph-focus-active h1,
+.paragraph-focus-active h2,
+.paragraph-focus-active h3,
+.paragraph-focus-active h4,
+.paragraph-focus-active figure {
+  opacity: 0.25;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.paragraph-focus-active .focus-block-active,
+.paragraph-focus-active .focus-block-active * {
+  opacity: 1 !important;
+}
+
+.paragraph-focus-active p:hover,
+.paragraph-focus-active li:hover,
+.paragraph-focus-active blockquote:hover,
+.paragraph-focus-active h1:hover,
+.paragraph-focus-active h2:hover,
+.paragraph-focus-active h3:hover {
+  opacity: 0.72;
+}
