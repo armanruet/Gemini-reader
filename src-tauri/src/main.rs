@@ -192,9 +192,14 @@ fn main() {
             .expect("Failed building Tokio runtime");
 
         rt.block_on(async move {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-                .await
-                .expect("Failed binding local server");
+            // Bind a stable local port first so WKWebView preserves localStorage and Cache Storage
+            // (including cached Kokoro-82M TTS weights) across restarts; fall back to ephemeral port if busy.
+            let listener = match tokio::net::TcpListener::bind(("127.0.0.1", 47821)).await {
+                Ok(l) => l,
+                Err(_) => tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                    .await
+                    .expect("Failed binding local server"),
+            };
             let port = listener.local_addr().expect("No local addr").port();
             let _ = port_tx.send(port);
             axum::serve(listener, build_router(server_state))

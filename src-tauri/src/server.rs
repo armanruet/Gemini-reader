@@ -66,6 +66,8 @@ pub fn build_router(state: ServerState) -> Router {
         )
         .route("/api/documents/:id/bundle", get(api_get_bundle))
         .route("/api/preview-url", post(api_preview_url))
+        .route("/api/tts/voices", get(api_tts_voices))
+        .route("/api/tts/speak", post(api_tts_speak))
         .route("/api/desktop/save-bundle", post(api_desktop_save_bundle))
         .route("/api/desktop/notify", post(api_desktop_notify))
         .route("/api/desktop/memory", get(api_desktop_memory))
@@ -917,13 +919,329 @@ async fn api_desktop_notify(Json(payload): Json<NotifyBody>) -> Response {
     Json(json!({ "ok": true })).into_response()
 }
 
+#[derive(Deserialize)]
+struct TtsVoicesQuery {
+    #[serde(rename = "kokoroUrl")]
+    kokoro_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TtsSpeakBody {
+    text: String,
+    engine: Option<String>,
+    voice: Option<String>,
+    speed: Option<f64>,
+    #[serde(rename = "kokoroUrl")]
+    kokoro_url: Option<String>,
+}
+
+fn is_novelty_macos_voice(name: &str) -> bool {
+    const NOVELTY: &[&str] = &[
+        "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos",
+        "Eddy", "Flo", "Fred", "Good News", "Grandma", "Grandpa", "Jester",
+        "Junior", "Kathy", "Organ", "Ralph", "Reed", "Rocko", "Sandy",
+        "Shelley", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox",
+    ];
+    NOVELTY.iter().any(|n| name == *n || name.starts_with(&format!("{n} (")))
+}
+
+async fn api_tts_voices(
+    State(st): State<ServerState>,
+    Query(q): Query<TtsVoicesQuery>,
+) -> Response {
+    let mut voices: Vec<(u8, String, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    if let Ok(out) = Command::new("/usr/bin/say").args(["-v", "?"]).output().await {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let Some((left, _sample)) = line.split_once('#') else { continue };
+            let trimmed = left.trim_end();
+            let Some(last_space) = trimmed.rfind(char::is_whitespace) else { continue };
+            let locale = trimmed[last_space..].trim();
+            if !locale.starts_with("en_") {
+                continue;
+            }
+            let name = trimmed[..last_space].trim();
+            if name.is_empty() || is_novelty_macos_voice(name) || !seen.insert(name.to_string()) {
+                continue;
+            }
+            let priority = if name.contains("(Premium)") {
+                0
+            } else if name.contains("(Enhanced)") {
+                1
+            } else if name.starts_with("Samantha")
+                || name.starts_with("Daniel")
+                || name.starts_with("Zoe")
+                || name.starts_with("Ava")
+                || name.starts_with("Karen")
+                || name.starts_with("Moira")
+            {
+                2
+            } else {
+                3
+            };
+            voices.push((priority, name.to_string(), locale.to_string()));
+        }
+    }
+
+    voices.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+    let macos_voices: Vec<Value> = voices
+        .iter()
+        .map(|(prio, name, locale)| {
+            let quality = match prio {
+                0 => "Premium",
+                1 => "Enhanced",
+                _ => "Standard",
+            };
+            json!({
+                "id": name,
+                "label": name,
+                "locale": locale,
+                "quality": quality,
+            })
+        })
+        .collect();
+
+    let default_macos = voices
+        .first()
+        .map(|v| v.1.clone())
+        .unwrap_or_else(|| "Samantha".to_string());
+
+    let kokoro_url = q
+        .kokoro_url
+        .unwrap_or_else(|| "http://127.0.0.1:8880".to_string())
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+
+    let mut kokoro_connected = false;
+    if !kokoro_url.is_empty() {
+        for path in ["/v1/audio/voices", "/health", "/v1/models"] {
+            let probe = format!("{kokoro_url}{path}");
+            if let Ok(resp) = st
+                .http
+                .get(&probe)
+                .timeout(std::time::Duration::from_millis(1200))
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    kokoro_connected = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    Json(json!({
+        "macosVoices": macos_voices,
+        "defaultMacosVoice": default_macos,
+        "kokoroConnected": kokoro_connected,
+        "kokoroUrl": kokoro_url,
+    }))
+    .into_response()
+}
+
+async fn api_tts_speak(
+    State(st): State<ServerState>,
+    Json(body): Json<TtsSpeakBody>,
+) -> Response {
+    // Strip NUL bytes and control characters (common in PDF.js ToUnicode glyph extractions)
+    let clean_text: String = body
+        .text
+        .chars()
+        .filter(|&c| c != '\0' && (!c.is_control() || c == '\n' || c == '\t' || c == ' '))
+        .collect();
+    let text = clean_text.trim();
+    if text.is_empty() {
+        return json_err(StatusCode::BAD_REQUEST, "Text is required for TTS.");
+    }
+    let engine = body.engine.as_deref().unwrap_or("macos");
+    let speed = body.speed.unwrap_or(1.0).clamp(0.5, 2.5);
+
+    if engine == "kokoro" {
+        let base_url = body
+            .kokoro_url
+            .unwrap_or_else(|| "http://127.0.0.1:8880".to_string())
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        let voice = body.voice.unwrap_or_else(|| "af_heart".to_string());
+        let endpoint = format!("{base_url}/v1/audio/speech");
+
+        let resp = match st
+            .http
+            .post(&endpoint)
+            .timeout(std::time::Duration::from_secs(45))
+            .json(&json!({
+                "model": "kokoro",
+                "input": text,
+                "voice": voice,
+                "speed": speed,
+                "response_format": "wav",
+            }))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                return json_err(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    format!(
+                        "Local Kokoro server not reachable at {base_url}. Start Kokoro-FastAPI or mlx-audio, or switch to Native macOS voice (0 MB RAM)."
+                    ),
+                );
+            }
+        };
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_text = resp.text().await.unwrap_or_default();
+            return json_err(
+                StatusCode::BAD_GATEWAY,
+                format!("Kokoro server returned {status}: {err_text}"),
+            );
+        }
+
+        let content_type = resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("audio/wav")
+            .to_string();
+
+        let bytes = match resp.bytes().await {
+            Ok(b) => b,
+            Err(e) => return json_err(StatusCode::BAD_GATEWAY, format!("Failed reading audio: {e}")),
+        };
+
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, content_type)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+
+    // Default: Native macOS speech synthesis via /usr/bin/say (0 MB RAM in app & WebKit).
+    // Pass text via a temporary UTF-8 file (`-f`) so NUL bytes or special characters never fail execve.
+    let voice: String = body
+        .voice
+        .unwrap_or_default()
+        .chars()
+        .filter(|&c| c != '\0' && !c.is_control())
+        .collect();
+    let voice = if voice.trim().is_empty() {
+        "Samantha".to_string()
+    } else {
+        voice.trim().to_string()
+    };
+    let wpm = (180.0 * speed).round().clamp(90.0, 360.0) as u32;
+    let req_id = uuid::Uuid::new_v4();
+    let tmp_txt = std::env::temp_dir().join(format!("greader-tts-{req_id}.txt"));
+    let tmp_path = std::env::temp_dir().join(format!("greader-tts-{req_id}.wav"));
+
+    if let Err(e) = tokio::fs::write(&tmp_txt, text.as_bytes()).await {
+        return json_err(StatusCode::INTERNAL_SERVER_ERROR, format!("Failed preparing TTS input: {e}"));
+    }
+
+    // Serialize /usr/bin/say invocations so two Premium neural voice processes never overlap in RAM
+    static SAY_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    let _say_guard = SAY_LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock().await;
+
+    let output = Command::new("/usr/bin/say")
+        .arg("-v")
+        .arg(&voice)
+        .arg("-r")
+        .arg(wpm.to_string())
+        .arg("--file-format=WAVE")
+        .arg("--data-format=LEI16@22050")
+        .arg("-f")
+        .arg(&tmp_txt)
+        .arg("-o")
+        .arg(&tmp_path)
+        .output()
+        .await;
+
+    drop(_say_guard);
+    let _ = tokio::fs::remove_file(&tmp_txt).await;
+
+    let ok = match output {
+        Ok(o) => o.status.success(),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return json_err(StatusCode::INTERNAL_SERVER_ERROR, format!("macOS say failed: {e}"));
+        }
+    };
+
+    let wav_bytes = tokio::fs::read(&tmp_path).await;
+    let _ = tokio::fs::remove_file(&tmp_path).await;
+
+    if !ok {
+        return json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("macOS voice '{voice}' failed to synthesize audio."),
+        );
+    }
+
+    match wav_bytes {
+        Ok(bytes) if bytes.len() > 64 => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "audio/wav")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        _ => json_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "macOS speech synthesis produced empty audio.",
+        ),
+    }
+}
+
 async fn api_desktop_memory() -> Response {
     let pid = std::process::id();
     let mut rust_kb: u64 = 0;
     let mut webkit_kb: u64 = 0;
 
+    // Find all PIDs in Gemini Reader's own macOS LaunchServices coalition (includes WebKit.WebContent,
+    // GPU, Networking XPC helpers), scoping strictly to our bundleID so terminal launches don't overcount.
+    let mut coalition_pids = std::collections::HashSet::<u32>::new();
+    if let Ok(ls_out) = Command::new("/usr/bin/lsappinfo").arg("list").output().await {
+        let ls_text = String::from_utf8_lossy(&ls_out.stdout);
+        let needle_pid = format!("pid = {pid} ");
+        let mut in_our_app = false;
+        for line in ls_text.lines() {
+            if line.contains("bundleID=\"com.geminireader.app\"") {
+                in_our_app = true;
+                continue;
+            }
+            if in_our_app {
+                if line.contains("bundleID=") && !line.contains("com.geminireader.app") {
+                    in_our_app = false;
+                    continue;
+                }
+                if line.contains("pid = ") && !line.contains(&needle_pid) {
+                    in_our_app = false;
+                    continue;
+                }
+                if line.contains("coalition:") {
+                    if let (Some(start), Some(end)) = (line.find('{'), line.find('}')) {
+                        for tok in line[start + 1..end].split_whitespace() {
+                            if let Ok(cpid) = tok.parse::<u32>() {
+                                coalition_pids.insert(cpid);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     if let Ok(out) = Command::new("/bin/ps")
-        .args(["-axo", "pid=,ppid=,rss=,comm="])
+        .args(["-axo", "pid=,ppid=,rss="])
         .output()
         .await
     {
@@ -938,7 +1256,7 @@ async fn api_desktop_memory() -> Response {
             let Ok(rss) = rss_str.parse::<u64>() else { continue };
             if p == pid {
                 rust_kb = rss;
-            } else if pp == pid {
+            } else if coalition_pids.contains(&p) || pp == pid {
                 webkit_kb += rss;
             }
         }
@@ -967,6 +1285,7 @@ fn mime_for_path(path: &std::path::Path) -> &'static str {
     {
         "html" => "text/html; charset=utf-8",
         "js" | "mjs" => "application/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
         "css" => "text/css; charset=utf-8",
         "json" => "application/json; charset=utf-8",
         "svg" => "image/svg+xml",

@@ -10,8 +10,10 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  Volume2,
   X,
 } from 'lucide-react';
+import { KOKORO_VOICES, TTS_SPEEDS, type TtsEngine, type TtsState } from '@/lib/kokoroTts';
 import type { AppSettings, UsageSummary } from '@/types';
 
 interface LlamaStatus {
@@ -31,6 +33,12 @@ interface SettingsModalProps {
   llamaStatus: LlamaStatus | null;
   usage: UsageSummary | null;
   onConfigSaved: () => Promise<void>;
+  ttsState: TtsState;
+  onTtsEngineChange: (engine: TtsEngine) => void;
+  onTtsVoiceChange: (voice: string) => void;
+  onTtsSpeedChange: (speed: number) => void;
+  onTtsKokoroUrlChange: (url: string) => void;
+  onTtsTestVoice: () => void;
 }
 
 export function SettingsModal({
@@ -42,6 +50,12 @@ export function SettingsModal({
   llamaStatus,
   usage,
   onConfigSaved,
+  ttsState,
+  onTtsEngineChange,
+  onTtsVoiceChange,
+  onTtsSpeedChange,
+  onTtsKokoroUrlChange,
+  onTtsTestVoice,
 }: SettingsModalProps) {
   const [apiKey, setApiKey] = useState('');
   const [savingKey, setSavingKey] = useState(false);
@@ -85,9 +99,14 @@ export function SettingsModal({
           };
         }
       ).electronAPI;
-      if (bridge?.getMemoryStats) {
-        bridge.getMemoryStats().then(setMemStats).catch(() => {});
-      }
+      const pollMem = () => {
+        if (bridge?.getMemoryStats) {
+          bridge.getMemoryStats().then(setMemStats).catch(() => {});
+        }
+      };
+      pollMem();
+      const timer = window.setInterval(pollMem, 2000);
+      return () => window.clearInterval(timer);
     }
   }, [open, appSettings]);
 
@@ -376,7 +395,133 @@ export function SettingsModal({
           </div>
         </form>
 
-        {/* 3. Gemini API Key Section */}
+        {/* 3. Read Aloud Voice (Native macOS 0 MB RAM + Optional Local Kokoro-82M) */}
+        <div
+          className="rounded-xl border p-3.5 space-y-2.5"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Volume2 className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+              Read Aloud (0 MB WebKit RAM)
+            </span>
+            <div
+              className="inline-flex rounded-lg p-0.5 text-[11px]"
+              style={{ background: 'var(--bg-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => onTtsEngineChange('macos')}
+                className="rounded-md px-2 py-0.5 font-medium cursor-pointer transition-colors"
+                style={{
+                  background: ttsState.engine === 'macos' ? 'var(--bg-elevated)' : 'transparent',
+                  color: ttsState.engine === 'macos' ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                macOS Native
+              </button>
+              <button
+                type="button"
+                onClick={() => onTtsEngineChange('kokoro')}
+                className="rounded-md px-2 py-0.5 font-medium cursor-pointer transition-colors"
+                style={{
+                  background: ttsState.engine === 'kokoro' ? 'var(--bg-elevated)' : 'transparent',
+                  color: ttsState.engine === 'kokoro' ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                Kokoro-82M
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                {ttsState.engine === 'kokoro' ? 'Kokoro Voice' : 'macOS Voice'}
+              </label>
+              <select
+                value={ttsState.voice}
+                onChange={(e) => onTtsVoiceChange(e.target.value)}
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none cursor-pointer"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-color)' }}
+              >
+                {(ttsState.engine === 'kokoro' ? KOKORO_VOICES : ttsState.macosVoices).map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} ({v.meta})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                Default Speed
+              </label>
+              <select
+                value={String(ttsState.speed)}
+                onChange={(e) => onTtsSpeedChange(parseFloat(e.target.value))}
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none cursor-pointer"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-color)' }}
+              >
+                {TTS_SPEEDS.map((s) => (
+                  <option key={s} value={String(s)}>
+                    {s}×
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {ttsState.engine === 'kokoro' && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <label className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  Local Kokoro Server URL (OpenAI /v1/audio/speech)
+                </label>
+                <span
+                  className={
+                    ttsState.kokoroConnected ? 'text-emerald-600 font-medium' : 'text-amber-500 font-medium'
+                  }
+                >
+                  {ttsState.kokoroConnected ? 'Connected' : 'Not running'}
+                </span>
+              </div>
+              <input
+                type="url"
+                value={ttsState.kokoroUrl}
+                onChange={(e) => onTtsKokoroUrlChange(e.target.value)}
+                placeholder="http://127.0.0.1:8880"
+                className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-color)' }}
+              />
+              <p className="text-[10px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                Run Kokoro-82M (<code>af_heart</code>) outside WebKit so RAM stays tiny: e.g.{' '}
+                <code className="rounded px-1 py-0.5" style={{ background: 'var(--bg-subtle)' }}>
+                  uvx --from mlx-audio mlx_audio.server --port 8880
+                </code>{' '}
+                or Kokoro-FastAPI.
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              {ttsState.engine === 'macos'
+                ? 'Uses macOS system voices (0 MB RAM). Download Premium Siri voices in macOS Settings → Accessibility → Spoken Content.'
+                : 'Streams audio directly from your local Kokoro process with 0 MB WASM overhead.'}
+            </span>
+            <button
+              type="button"
+              onClick={onTtsTestVoice}
+              className="shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer"
+              style={{ background: 'var(--accent)' }}
+            >
+              Test Voice
+            </button>
+          </div>
+        </div>
+
+        {/* 4. Gemini API Key Section */}
         <form onSubmit={handleSaveKey} className="space-y-2.5">
           <div className="flex items-center justify-between text-xs">
             <span className="flex items-center gap-1.5 font-medium">

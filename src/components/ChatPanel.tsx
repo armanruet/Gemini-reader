@@ -302,10 +302,18 @@ export function ChatPanel({
     }
   };
 
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const timer = window.setTimeout(() => setConfirmClear(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmClear]);
+
   const handleClearChat = async () => {
-    if (!confirm('Clear chat history for this document?')) return;
     await fetch(`/api/documents/${doc.id}/messages`, { method: 'DELETE' });
     onMessagesChange([]);
+    setConfirmClear(false);
   };
 
   return (
@@ -408,15 +416,37 @@ export function ChatPanel({
           </button>
 
           {activeTab === 'chat' && messages.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearChat}
-              className="rounded-md p-1.5 transition-opacity hover:opacity-70 cursor-pointer shrink-0"
-              style={{ color: 'var(--text-muted)' }}
-              title="Clear conversation"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            confirmClear ? (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleClearChat}
+                  className="rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-700 cursor-pointer"
+                  title="Confirm clear conversation"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="rounded-md p-0.5 hover:opacity-70 cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                  title="Cancel"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="rounded-md p-1.5 transition-opacity hover:opacity-70 cursor-pointer shrink-0"
+                style={{ color: 'var(--text-muted)' }}
+                title="Clear conversation"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )
           )}
         </div>
       </div>

@@ -1,6 +1,6 @@
 {
   "name": "gemini-reader",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Lightweight native macOS multimodal reader powered by Tauri v2, Rust, Gemini, and llama.cpp.",
   "scripts": {

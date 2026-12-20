@@ -11,7 +11,7 @@
 [![App Size](https://img.shields.io/badge/Download-~6.1%20MB%20zip-2ea44f?style=flat-square)](#download--install-macos)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](./LICENSE)
 
-[Features](#features) · [Download & Install](#download--install-macos) · [Local `llama.cpp`](#using-local-llamacpp-models) · [Shortcuts](#keyboard-shortcuts) · [Architecture](#architecture) · [Build from Source](#build-from-source)
+[Features](#features) · [Download & Install](#download--install-macos) · [Read Aloud (TTS)](#read-aloud-native-macos--kokoro-82m) · [Local `llama.cpp`](#using-local-llamacpp-models) · [Shortcuts](#keyboard-shortcuts) · [Build from Source](#build-from-source)
 
 </div>
 
@@ -47,7 +47,8 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
         <li><strong>Multi-Format Viewer:</strong> Open PDFs, DOCX (with embedded images), Markdown + KaTeX math, and public webpages.</li>
         <li><strong>In-Place Link Browsing:</strong> Clicking links opens webpages inside the same reader view with <code>← Back to Original</code> and scroll restoration.</li>
         <li><strong>Visual Annotations:</strong> Persistent highlights (<code>H</code>), underlines (<code>U</code>), rectangles, circles, and arrows in 4 colors.</li>
-        <li><strong>Trackpad Pinch-to-Zoom:</strong> Smooth native WebKit pinch-to-zoom and crisp <code>1.8×</code> Balanced Retina rendering.</li>
+        <li><strong>Trackpad Pinch-to-Zoom:</strong> Smooth native WebKit pinch-to-zoom and crisp Retina PDF rendering.</li>
+        <li><strong>Read Aloud (0 MB WebKit RAM):</strong> Listen to any highlighted selection or the current page using native macOS Premium/Enhanced voices or an optional local <strong>Kokoro-82M (<code>af_heart</code>)</strong> server.</li>
       </ul>
     </td>
   </tr>
@@ -78,7 +79,7 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
 > [!NOTE]
 > **System Requirements:** macOS 12.0 (Monterey) or later on **Apple Silicon (`arm64` — M1 / M2 / M3 / M4)**.
 
-1. Open the [**Latest Release**](https://github.com/armanruet/Gemini-reader/releases/latest) and download **`Gemini-Reader-v0.2.0-macOS-arm64.zip`**.
+1. Open the [**Latest Release**](https://github.com/armanruet/Gemini-reader/releases/latest) and download **`Gemini-Reader-v0.2.1-macOS-arm64.zip`**.
 2. Unzip the archive and drag **`Gemini Reader.app`** into **`/Applications`**.
 3. **First-launch Gatekeeper step (unsigned open-source app):**
    Because this free release is not notarized with a paid Apple Developer ID certificate, macOS Gatekeeper blocks browser-downloaded apps until you clear the quarantine attribute once in **Terminal**:
@@ -87,6 +88,15 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
    ```
    *(Alternatively: Right-click `Gemini Reader.app` → **Open**, or allow it under **System Settings → Privacy & Security → Open Anyway**.)*
 4. Launch **Gemini Reader**, press **`⌘,`** to open **Settings**, and add your **Google Gemini API Key** from [Google AI Studio](https://aistudio.google.com/api-keys)—or connect a local `llama.cpp` server below.
+
+---
+
+## Read Aloud (Native macOS & Kokoro-82M)
+
+Highlight any passage and click the **speaker icon** next to **Ask**, or click **Listen** in the top bar to hear the current PDF page or webpage:
+
+- **Native macOS Voices (Default · 0 MB WebKit RAM):** Uses macOS's built-in system voices out-of-the-box—automatically prioritizing installed Apple **Premium / Enhanced** neural voices (download more under *macOS System Settings → Accessibility → Spoken Content*).
+- **Optional Local Kokoro-82M (`af_heart`):** Switch to **Kokoro-82M** in **Settings (`⌘,`)** and point to any local OpenAI-compatible `/v1/audio/speech` server (default `http://127.0.0.1:8880`), such as [`mlx-audio`](https://github.com/Blaizzy/mlx-audio) (`uvx --from mlx-audio mlx_audio.server --port 8880`) or `Kokoro-FastAPI`. Because inference runs outside WebKit, your reader stays lightweight at idle.
 
 ---
 

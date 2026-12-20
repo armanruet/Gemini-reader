@@ -11,6 +11,7 @@ import {
   MessageSquarePlus,
   Sparkles,
   Underline,
+  Volume2,
   X,
 } from 'lucide-react';
 import { MarkdownContent } from '@/components/MarkdownContent';
@@ -31,6 +32,7 @@ interface SelectionPopoverProps {
   };
   onClose: () => void;
   onAskInChat: (quote: string, pageNumber: number | null, initialPrompt?: string) => void;
+  onSpeak?: (text: string, pageNumber: number | null) => void;
   onSaveAnnotation: (payload: {
     kind: AnnotationKind;
     color: AnnotationColor;
@@ -60,6 +62,7 @@ export function SelectionPopover({
   selection,
   onClose,
   onAskInChat,
+  onSpeak,
   onSaveAnnotation,
   onUsageUpdate,
 }: SelectionPopoverProps) {
@@ -181,6 +184,22 @@ export function SelectionPopover({
           <MessageSquarePlus className="h-3.5 w-3.5" />
           Ask
         </button>
+
+        {onSpeak && (
+          <button
+            type="button"
+            onClick={() => {
+              onSpeak(selection.text, selection.pageNumber);
+              onClose();
+            }}
+            className="flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors hover:opacity-80 cursor-pointer"
+            style={{ color: 'var(--text-primary)' }}
+            title="Listen to selection (Kokoro-82M)"
+            aria-label="Listen to selection"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+          </button>
+        )}
 
         <div className="mx-1 h-4 w-px" style={{ background: 'var(--border-color)' }} />
 

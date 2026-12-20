@@ -29,6 +29,7 @@ import {
   Type,
   Underline,
   Upload,
+  Volume2,
   X,
   ZoomIn,
   ZoomOut,
@@ -40,6 +41,8 @@ import { LibrarySidebar } from '@/components/LibrarySidebar';
 import { ANNOTATION_COLORS, PdfViewer, type PdfTool } from '@/components/PdfViewer';
 import { SelectionPopover } from '@/components/SelectionPopover';
 import { SettingsModal } from '@/components/SettingsModal';
+import { TtsPlayerBar } from '@/components/TtsPlayerBar';
+import { useKokoroTts } from '@/lib/kokoroTts';
 import type {
   AnnotationColor,
   AnnotationKind,
@@ -167,6 +170,10 @@ export function ReaderApp() {
   const [toast, setToast] = useState<{ type: 'info' | 'error' | 'warning'; text: string } | null>(null);
   const welcomeFileRef = useRef<HTMLInputElement | null>(null);
   const appearanceRef = useRef<HTMLDivElement | null>(null);
+  const pdfExtractPageTextRef = useRef<((pageNumber: number) => Promise<string>) | null>(null);
+
+  // Built-in Kokoro-82M (af_heart) local Web Worker TTS
+  const tts = useKokoroTts();
 
   const showToast = useCallback(
     (text: string, type: 'info' | 'error' | 'warning' = 'info') => {
@@ -539,14 +546,25 @@ export function ReaderApp() {
   }, []);
 
   const handleDeleteDocument = async (id: string) => {
-    if (!confirm('Delete this document and its chat history?')) return;
-    await fetch(`/api/documents/${id}`, { method: 'DELETE' });
-    if (activeDoc?.id === id) {
-      setActiveDoc(null);
-      setMessages([]);
-      setAnnotations([]);
+    try {
+      const res = await fetch(`/api/documents/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || 'Failed to delete document.');
+      }
+      if (activeDoc?.id === id) {
+        tts.stop();
+        setActiveDoc(null);
+        setMessages([]);
+        setAnnotations([]);
+        setInlineLinkStack([]);
+        setSelection(null);
+      }
+      await refreshDocuments();
+      showToast('Document deleted.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete document.', 'error');
     }
-    await refreshDocuments();
   };
 
   const handleJumpToPage = useCallback((page: number) => {
@@ -599,6 +617,53 @@ export function ReaderApp() {
     },
     []
   );
+
+  const handleSpeakSelection = useCallback(
+    (text: string, pageNumber: number | null) => {
+      const label = pageNumber ? `Selection (p. ${pageNumber})` : 'Selection';
+      const ok = tts.speak(text, label);
+      if (!ok) {
+        showToast('No readable text in selection.', 'warning');
+      }
+    },
+    [showToast, tts]
+  );
+
+  const handleListenCurrentPage = useCallback(async () => {
+    if (!activeDoc) return;
+    if (tts.state.status === 'playing' || tts.state.status === 'paused') {
+      tts.togglePlayPause();
+      return;
+    }
+
+    if (inlineLinkStack.length > 0) {
+      const activeLink = inlineLinkStack[inlineLinkStack.length - 1];
+      const ok = tts.speak(activeLink.content_text || '', activeLink.title || 'Linked Page');
+      if (!ok) showToast('No readable text found on this webpage.', 'warning');
+      return;
+    }
+
+    if (activeDoc.type === 'pdf') {
+      try {
+        const pageText = pdfExtractPageTextRef.current
+          ? await pdfExtractPageTextRef.current(pdfCurrentPage)
+          : '';
+        if (!pageText.trim()) {
+          showToast(`No selectable text found on page ${pdfCurrentPage} (scanned PDF?).`, 'warning');
+          return;
+        }
+        tts.speak(pageText, `Page ${pdfCurrentPage} · ${activeDoc.title}`);
+      } catch {
+        showToast(`Could not extract text from page ${pdfCurrentPage}.`, 'error');
+      }
+      return;
+    }
+
+    const ok = tts.speak(activeDoc.content_text || '', activeDoc.title);
+    if (!ok) {
+      showToast('No readable text found in this document.', 'warning');
+    }
+  }, [activeDoc, inlineLinkStack, pdfCurrentPage, showToast, tts]);
 
   const handleCreateAnnotation = useCallback(
     async (payload: {
@@ -1020,6 +1085,32 @@ export function ReaderApp() {
           {activeDoc && (
             <button
               type="button"
+              onClick={handleListenCurrentPage}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors hover:opacity-80 cursor-pointer"
+              style={{
+                background: tts.state.status !== 'idle' ? 'var(--accent-soft)' : 'transparent',
+                color: tts.state.status !== 'idle' ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title={
+                activeDoc.type === 'pdf' && inlineLinkStack.length === 0
+                  ? `Listen to Page ${pdfCurrentPage} (Kokoro-82M ${tts.state.voice})`
+                  : `Listen to document (Kokoro-82M ${tts.state.voice})`
+              }
+            >
+              {tts.state.status === 'synthesizing' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+              <span className="hidden xl:inline">
+                {tts.state.status === 'playing' ? 'Listening' : 'Listen'}
+              </span>
+            </button>
+          )}
+
+          {activeDoc && (
+            <button
+              type="button"
               onClick={handleSaveBundle}
               className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors hover:opacity-80 cursor-pointer"
               style={{ color: 'var(--text-secondary)' }}
@@ -1311,6 +1402,7 @@ export function ReaderApp() {
                   targetPage={targetPage}
                   onPageCount={setPdfPageCount}
                   onCurrentPageChange={setPdfCurrentPage}
+                  extractPageTextRef={pdfExtractPageTextRef}
                   onSnipCapture={handleSnipCapture}
                   onCreateAnnotation={handleCreateAnnotation}
                   onDeleteAnnotation={handleDeleteAnnotation}
@@ -1530,6 +1622,19 @@ export function ReaderApp() {
               </div>
             </div>
           )}
+
+          {/* Floating Read Aloud Player Bar */}
+          <TtsPlayerBar
+            state={tts.state}
+            liftForPdfDock={Boolean(activeDoc?.type === 'pdf' && inlineLinkStack.length === 0)}
+            onTogglePlayPause={tts.togglePlayPause}
+            onPrev={tts.skipPrev}
+            onNext={tts.skipNext}
+            onStop={tts.stop}
+            onEngineChange={tts.setEngine}
+            onVoiceChange={tts.setVoice}
+            onSpeedChange={tts.setSpeed}
+          />
         </main>
 
         {/* Right Panel: Chat Companion (resizable split pane or resizable slide-over drawer) */}
@@ -1616,6 +1721,7 @@ export function ReaderApp() {
           selection={selection}
           onClose={() => setSelection(null)}
           onAskInChat={handleAskInChat}
+          onSpeak={handleSpeakSelection}
           onSaveAnnotation={handleCreateAnnotation}
           onUsageUpdate={refreshUsageOnly}
         />
@@ -1644,6 +1750,17 @@ export function ReaderApp() {
         llamaStatus={llamaStatus}
         usage={usage}
         onConfigSaved={refreshConfigAndModels}
+        ttsState={tts.state}
+        onTtsEngineChange={tts.setEngine}
+        onTtsVoiceChange={tts.setVoice}
+        onTtsSpeedChange={tts.setSpeed}
+        onTtsKokoroUrlChange={tts.setKokoroUrl}
+        onTtsTestVoice={() =>
+          tts.speak(
+            'Hello! Gemini Reader is now reading aloud with zero extra memory overhead.',
+            'Voice Preview'
+          )
+        }
       />
 
       {/* Toast Notification */}

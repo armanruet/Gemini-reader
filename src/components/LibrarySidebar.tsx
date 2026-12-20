@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   FileCode2,
   FileText,
   Globe,
@@ -12,6 +13,7 @@ import {
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { DocumentSummary, DocumentType } from '@/types';
 
@@ -52,7 +54,15 @@ export function LibrarySidebar({
   const [urlInput, setUrlInput] = useState('');
   const [search, setSearch] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const timer = window.setTimeout(() => setConfirmDeleteId(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmDeleteId]);
 
   const filtered = documents.filter((d) =>
     d.title.toLowerCase().includes(search.toLowerCase()) ||
@@ -223,18 +233,61 @@ export function LibrarySidebar({
                     {doc.site_name ? <span className="truncate">· {doc.site_name}</span> : null}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(doc.id);
-                  }}
-                  className="opacity-0 group-hover:opacity-70 hover:!opacity-100 rounded p-1 transition-opacity cursor-pointer"
-                  style={{ color: 'var(--text-muted)' }}
-                  title="Delete document"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {confirmDeleteId === doc.id ? (
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      disabled={deletingId === doc.id}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        setDeletingId(doc.id);
+                        try {
+                          await onDelete(doc.id);
+                        } finally {
+                          setDeletingId(null);
+                          setConfirmDeleteId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-0.5 rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                      title="Confirm delete"
+                    >
+                      {deletingId === doc.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Check className="h-3 w-3" />
+                      )}
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteId(null);
+                      }}
+                      className="rounded-md p-0.5 hover:opacity-70 cursor-pointer"
+                      style={{ color: 'var(--text-muted)' }}
+                      title="Cancel"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmDeleteId(doc.id);
+                    }}
+                    className="opacity-0 group-hover:opacity-70 hover:!opacity-100 rounded p-1 transition-opacity cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
+                    title="Delete document"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             );
           })

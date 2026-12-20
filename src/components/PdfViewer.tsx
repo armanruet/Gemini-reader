@@ -70,6 +70,7 @@ interface PdfViewerProps {
   targetPage: { page: number; seq: number } | null;
   onPageCount?: (count: number) => void;
   onCurrentPageChange?: (page: number) => void;
+  extractPageTextRef?: React.MutableRefObject<((pageNumber: number) => Promise<string>) | null>;
   onSnipCapture: (dataUrl: string, pageNumber: number) => void;
   onCreateAnnotation: (payload: {
     kind: AnnotationKind;
@@ -244,10 +245,10 @@ function PdfPageCard({
         const ctx = canvas.getContext('2d', { alpha: false });
         if (!ctx) return;
 
-        // Balanced Retina DPI (1.8x on Mac Retina, max edge 2560px) — crisp text, minimal GPU/RAM footprint
-        const desiredScale = Math.min(Math.max(window.devicePixelRatio || 1, 1.75), 1.85);
+        // Balanced Retina DPI (1.75x on Mac Retina, max edge 2048px) — crisp text, lower peak GPU/WebKit RAM
+        const desiredScale = Math.min(Math.max(window.devicePixelRatio || 1, 1.65), 1.75);
         const maxEdge = Math.max(viewport.width, viewport.height);
-        const outputScale = Math.min(desiredScale, 2560 / Math.max(1, maxEdge));
+        const outputScale = Math.min(desiredScale, 2048 / Math.max(1, maxEdge));
 
         canvas.width = Math.floor(viewport.width * outputScale);
         canvas.height = Math.floor(viewport.height * outputScale);
@@ -778,6 +779,7 @@ export function PdfViewer({
   targetPage,
   onPageCount,
   onCurrentPageChange,
+  extractPageTextRef,
   onSnipCapture,
   onCreateAnnotation,
   onDeleteAnnotation,
@@ -808,6 +810,29 @@ export function PdfViewer({
     setPinchPreviewRatio(1);
   }, [zoom]);
 
+  // Expose on-demand single-page text extractor for Kokoro TTS (zero full-PDF RAM overhead)
+  useEffect(() => {
+    if (!extractPageTextRef) return;
+    if (!pdf) {
+      extractPageTextRef.current = null;
+      return;
+    }
+    extractPageTextRef.current = async (pageNum: number) => {
+      const clamped = Math.max(1, Math.min(pdf.numPages, pageNum));
+      const page = await pdf.getPage(clamped);
+      const tc = await page.getTextContent();
+      return (tc.items as Array<{ str?: string }>)
+        .map((item) => item.str || '')
+        .join(' ')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    };
+    return () => {
+      extractPageTextRef.current = null;
+    };
+  }, [pdf, extractPageTextRef]);
+
   // Single shared IntersectionObserver with tight 300px margin (visible page + 1 neighbor)
   useEffect(() => {
     const container = scrollContainerRef.current;
@@ -832,7 +857,7 @@ export function PdfViewer({
           return changed ? next : prev;
         });
       },
-      { root: container, rootMargin: '300px 0px' }
+      { root: container, rootMargin: '120px 0px' }
     );
 
     observerRef.current = obs;
