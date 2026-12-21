@@ -8,7 +8,7 @@
 
 [![macOS](https://img.shields.io/badge/macOS-12%2B%20Apple%20Silicon-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/armanruet/Gemini-reader/releases/latest)
 [![Architecture](https://img.shields.io/badge/Core-Rust%20%2B%20WKWebView-dea584?style=flat-square&logo=rust&logoColor=white)](#architecture)
-[![App Size](https://img.shields.io/badge/Download-~6.1%20MB%20zip-2ea44f?style=flat-square)](#download--install-macos)
+[![App Size](https://img.shields.io/badge/Download-~7.4%20MB%20zip-2ea44f?style=flat-square)](#download--install-macos)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](./LICENSE)
 
 [Features](#features) · [Download & Install](#download--install-macos) · [Read Aloud (TTS)](#read-aloud-native-macos--kokoro-82m) · [Local `llama.cpp`](#using-local-llamacpp-models) · [Shortcuts](#keyboard-shortcuts) · [Build from Source](#build-from-source)
@@ -23,7 +23,7 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
 
 - **No Electron, no bundled Chromium, no Node.js runtime, and no Next.js server** in production.
 - Built on macOS's native shared **WebKit (`WKWebView`)** + a stripped, compiled **Rust** backend (`axum` + `rusqlite` + `reqwest`).
-- **~12 MB** `.app` bundle (**~6.1 MB** compressed download) and **~11–13 MB** Rust core RSS.
+- **~15 MB** `.app` bundle (**~7.4 MB** compressed download) and **~11 MB** headless Rust core RSS.
 - Designed for crisp Retina PDF reading, multimodal figure/chart Q&A, visual annotations, and portable `.greader` study bundles.
 
 ---
@@ -44,7 +44,8 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
     <td width="50%" valign="top">
       <h3>High-Craft Reading &amp; Annotations</h3>
       <ul>
-        <li><strong>Multi-Format Viewer:</strong> Open PDFs, DOCX (with embedded images), Markdown + KaTeX math, and public webpages.</li>
+        <li><strong>Multi-Format Viewer:</strong> Open PDFs, DOCX (with embedded images), Markdown (with <strong>Mermaid diagrams</strong>, HTML/GFM tables &amp; KaTeX math), and public webpages.</li>
+        <li><strong>In-Document Find (<code>⌘F</code>):</strong> Fast search across multi-page PDFs and webpages with match counts, case sensitivity (<code>Aa</code>), and highlighted navigation.</li>
         <li><strong>In-Place Link Browsing:</strong> Clicking links opens webpages inside the same reader view with <code>← Back to Original</code> and scroll restoration.</li>
         <li><strong>Visual Annotations:</strong> Persistent highlights (<code>H</code>), underlines (<code>U</code>), rectangles, circles, and arrows in 4 colors.</li>
         <li><strong>Trackpad Pinch-to-Zoom:</strong> Smooth native WebKit pinch-to-zoom and crisp Retina PDF rendering.</li>
@@ -65,7 +66,7 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
       <h3>Portable Bundles &amp; Budget Guardrails</h3>
       <ul>
         <li><strong><code>.greader</code> Portable Bundles:</strong> Save (<code>⌘S</code>) and reopen (<code>⌘O</code>, drag-and-drop, or Finder double-click) a single file containing the document, all annotations, and full chat history.</li>
-        <li><strong>Monthly Spend Guardrail:</strong> Live EUR API usage tracker (default <strong>€3.00</strong> limit) with native macOS notifications.</li>
+        <li><strong>Monthly Spend Guardrail:</strong> Click the <code>€0.00 / €3</code> pill anytime for a dedicated monthly API cost popover &amp; alert limit editor (with native macOS notifications).</li>
         <li><strong>Live Memory Meter:</strong> Inspect real-time <code>WebKit + Rust Core</code> RAM usage in Settings (<code>⌘,</code>).</li>
       </ul>
     </td>
@@ -79,7 +80,7 @@ Most desktop AI document readers ship a full Electron/Chromium runtime and eat *
 > [!NOTE]
 > **System Requirements:** macOS 12.0 (Monterey) or later on **Apple Silicon (`arm64` — M1 / M2 / M3 / M4)**.
 
-1. Open the [**Latest Release**](https://github.com/armanruet/Gemini-reader/releases/latest) and download **`Gemini-Reader-v0.2.1-macOS-arm64.zip`**.
+1. Open the [**Latest Release**](https://github.com/armanruet/Gemini-reader/releases/latest) and download **`Gemini-Reader-v0.2.2-macOS-arm64.zip`**.
 2. Unzip the archive and drag **`Gemini Reader.app`** into **`/Applications`**.
 3. **First-launch Gatekeeper step (unsigned open-source app):**
    Because this free release is not notarized with a paid Apple Developer ID certificate, macOS Gatekeeper blocks browser-downloaded apps until you clear the quarantine attribute once in **Terminal**:
@@ -120,6 +121,7 @@ Gemini Reader supports any OpenAI-compatible **`llama-server`** instance for 100
 
 | Shortcut | Action |
 | :--- | :--- |
+| `⌘F` | Find in document (multi-page PDFs, webpages, DOCX, Markdown; `↵` / `⇧↵` to step) |
 | `⌘O` | Open a `.greader` portable bundle |
 | `⌘S` | Save current document + annotations + chat as a `.greader` bundle |
 | `⌘,` | Open Settings (Gemini API key, `llama.cpp` URL, EUR spend alert, RAM meter) |

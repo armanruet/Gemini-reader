@@ -257,6 +257,11 @@ fn main() {
     ]);
 
     let edit_menu = Submenu::new("Edit", true);
+    let find_item = MenuItem::new(
+        "Find…",
+        true,
+        Some(Accelerator::new(Some(Modifiers::SUPER), Code::KeyF)),
+    );
     let _ = edit_menu.append_items(&[
         &PredefinedMenuItem::undo(None),
         &PredefinedMenuItem::redo(None),
@@ -265,6 +270,8 @@ fn main() {
         &PredefinedMenuItem::copy(None),
         &PredefinedMenuItem::paste(None),
         &PredefinedMenuItem::select_all(None),
+        &PredefinedMenuItem::separator(),
+        &find_item,
     ]);
 
     let view_menu = Submenu::new("View", true);
@@ -326,6 +333,7 @@ fn main() {
     let settings_id = settings_item.id().clone();
     let open_id = open_item.id().clone();
     let save_id = save_item.id().clone();
+    let find_id = find_item.id().clone();
     let immersive_id = immersive_item.id().clone();
     let library_id = library_item.id().clone();
     let reload_id = reload_item.id().clone();
@@ -341,6 +349,8 @@ fn main() {
             let _ = menu_proxy.send_event(UserEvent::MenuAction("open-file"));
         } else if event.id == save_id {
             let _ = menu_proxy.send_event(UserEvent::MenuAction("save-bundle"));
+        } else if event.id == find_id {
+            let _ = menu_proxy.send_event(UserEvent::MenuAction("open-find"));
         } else if event.id == immersive_id {
             let _ = menu_proxy.send_event(UserEvent::MenuAction("toggle-immersive"));
         } else if event.id == library_id {

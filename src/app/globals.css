@@ -19,6 +19,8 @@
   --text-muted: #848994;
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, 0.1);
+  --selection-bg: rgba(37, 99, 235, 0.24);
+  --selection-text: #1c1e21;
   --pdf-backdrop: #e9e6de;
 }
 
@@ -33,6 +35,8 @@
   --text-muted: #8e7a61;
   --accent: #b45309;
   --accent-soft: rgba(180, 83, 9, 0.12);
+  --selection-bg: rgba(180, 83, 9, 0.32);
+  --selection-text: #1f160d;
   --pdf-backdrop: #dfd3ba;
 }
 
@@ -47,6 +51,8 @@
   --text-muted: #6f7787;
   --accent: #60a5fa;
   --accent-soft: rgba(96, 165, 250, 0.15);
+  --selection-bg: rgba(96, 165, 250, 0.35);
+  --selection-text: #ffffff;
   --pdf-backdrop: #0d0f13;
 }
 
@@ -61,7 +67,15 @@
   --text-muted: #a3a3a3;
   --accent: #38bdf8;
   --accent-soft: rgba(56, 189, 248, 0.2);
+  --selection-bg: rgba(56, 189, 248, 0.45);
+  --selection-text: #ffffff;
   --pdf-backdrop: #000000;
+}
+
+/* High-contrast text selection across all themes (fixes invisible selection on Sepia in WKWebView) */
+[data-reader-theme] ::selection {
+  background: var(--selection-bg);
+  color: var(--selection-text);
 }
 
 html,
@@ -123,6 +137,34 @@ body {
 
 .textLayer ::selection {
   background: rgba(37, 99, 235, 0.28);
+  color: transparent;
+}
+
+/* In-document Find (Cmd+F) match highlights (Articles + PDF textLayer) */
+mark[data-find-match] {
+  background: rgba(250, 204, 21, 0.48);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+mark[data-find-match][data-find-active="true"] {
+  background: rgba(249, 115, 22, 0.85);
+  color: #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(234, 88, 12, 0.9);
+}
+
+.textLayer mark[data-find-match] {
+  background: rgba(250, 204, 21, 0.45);
+  color: transparent;
+  padding: 0;
+  border-radius: 2px;
+}
+
+.textLayer mark[data-find-match][data-find-active="true"] {
+  background: rgba(249, 115, 22, 0.65);
+  color: transparent;
+  box-shadow: 0 0 0 1.5px rgba(234, 88, 12, 0.95);
 }
 
 /* Article reading prose refinements */
@@ -163,11 +205,21 @@ body {
   color: var(--text-primary);
   border: 1px solid var(--border-color);
   border-radius: 0.6rem;
+  overflow-x: auto;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  line-height: 1.45;
+  padding: 0.85rem 1rem;
 }
 
 .reader-prose pre code {
   background: transparent;
   padding: 0;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  font-size: 0.84em;
 }
 
 .reader-prose img {
@@ -180,15 +232,67 @@ body {
   cursor: zoom-in;
 }
 
+.reader-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 1.1rem;
+  margin-bottom: 1.1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.65rem;
+  background: var(--bg-elevated);
+}
+
 .reader-prose table {
   border-collapse: collapse;
   width: 100%;
+  margin: 0;
+  font-size: 0.9em;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
-.reader-prose th,
+.reader-prose th {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: left;
+  border-bottom: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-color);
+  padding: 0.55rem 0.75rem;
+}
+
 .reader-prose td {
+  border-top: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-color);
+  padding: 0.55rem 0.75rem;
+  vertical-align: top;
+}
+
+.reader-prose th:last-child,
+.reader-prose td:last-child {
+  border-right: none;
+}
+
+.reader-prose thead + tbody tr:first-child td {
+  border-top: none;
+}
+
+.reader-prose details {
   border: 1px solid var(--border-color);
-  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.85rem;
+  background: var(--bg-elevated);
+  margin: 1rem 0;
+}
+
+.reader-prose summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.mermaid-svg-host svg {
+  max-width: 100%;
+  height: auto;
 }
 
 /* Immersive Paragraph Focus Mode */

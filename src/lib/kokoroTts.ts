@@ -78,6 +78,9 @@ export function splitTextForTts(rawText: string): string[] {
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[p\.\s*(\d+(?:\s*[-–,]\s*\d+)*)\]/gi, '')
+    .replace(/\$\$([\s\S]*?)\$\$/g, ' ')
+    .replace(/\$([^$]+)\$/g, '$1')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/[#*_`~>|]/g, ' ')
     .replace(/-\s*\n\s*/g, '')
@@ -142,6 +145,7 @@ export type TtsPlaybackStatus = 'idle' | 'synthesizing' | 'playing' | 'paused' |
 
 export interface TtsState {
   status: TtsPlaybackStatus;
+  activeSourceId: string | null;
   sourceLabel: string;
   sentences: string[];
   currentIndex: number;
@@ -159,6 +163,7 @@ export interface TtsState {
 export function useKokoroTts() {
   const [state, setState] = useState<TtsState>({
     status: 'idle',
+    activeSourceId: null,
     sourceLabel: '',
     sentences: [],
     currentIndex: 0,
@@ -180,6 +185,7 @@ export function useKokoroTts() {
   const sessionIdRef = useRef(0);
   const sentencesRef = useRef<string[]>([]);
   const currentIndexRef = useRef(0);
+  const kokoroProbeTimerRef = useRef<number | null>(null);
 
   const refreshVoices = useCallback(async (overrideKokoroUrl?: string) => {
     const kUrl = (overrideKokoroUrl ?? prefsRef.current.kokoroUrl).trim();
@@ -286,7 +292,7 @@ export function useKokoroTts() {
 
       if (index < 0 || index >= list.length) {
         stopAudio();
-        setState((prev) => ({ ...prev, status: 'idle', currentIndex: 0 }));
+        setState((prev) => ({ ...prev, status: 'idle', activeSourceId: null, currentIndex: 0 }));
         return;
       }
 
@@ -327,11 +333,12 @@ export function useKokoroTts() {
           if (index + 1 < sentencesRef.current.length) {
             void playFromIndex(index + 1, sessionId);
           } else {
-            setState((prev) => ({ ...prev, status: 'idle', currentIndex: 0 }));
+            setState((prev) => ({ ...prev, status: 'idle', activeSourceId: null, currentIndex: 0 }));
           }
         };
         audio.onerror = () => {
           if (sessionId !== sessionIdRef.current) return;
+          stopAudio();
           setState((prev) => ({
             ...prev,
             status: 'error',
@@ -344,6 +351,7 @@ export function useKokoroTts() {
         setState((prev) => ({ ...prev, status: 'playing', currentIndex: index, error: null }));
       } catch (err) {
         if (sessionId !== sessionIdRef.current) return;
+        stopAudio();
         setState((prev) => ({
           ...prev,
           status: 'error',
@@ -355,10 +363,21 @@ export function useKokoroTts() {
   );
 
   const speak = useCallback(
-    (rawText: string, sourceLabel = 'Selection') => {
+    (rawText: string, sourceLabel = 'Selection', sourceId: string | null = null) => {
       const chunks = splitTextForTts(rawText);
       if (chunks.length === 0) {
-        setState((prev) => ({ ...prev, status: 'error', error: 'No readable text found.' }));
+        sessionIdRef.current += 1;
+        stopAudio();
+        sentencesRef.current = [];
+        currentIndexRef.current = 0;
+        setState((prev) => ({
+          ...prev,
+          status: 'error',
+          activeSourceId: null,
+          sentences: [],
+          currentIndex: 0,
+          error: 'No readable text found.',
+        }));
         return false;
       }
       sessionIdRef.current += 1;
@@ -369,6 +388,7 @@ export function useKokoroTts() {
 
       setState((prev) => ({
         ...prev,
+        activeSourceId: sourceId,
         sourceLabel,
         sentences: chunks,
         currentIndex: 0,
@@ -404,6 +424,7 @@ export function useKokoroTts() {
     setState((prev) => ({
       ...prev,
       status: 'idle',
+      activeSourceId: null,
       sentences: [],
       currentIndex: 0,
       sourceLabel: '',
@@ -434,7 +455,7 @@ export function useKokoroTts() {
       prefetchCacheRef.current.clear();
       const activeVoice = engine === 'kokoro' ? next.kokoroVoice : next.macosVoice || 'Samantha';
       setState((prev) => ({ ...prev, engine, voice: activeVoice, error: null }));
-      if (sentencesRef.current.length > 0 && (state.status === 'playing' || state.status === 'paused')) {
+      if (sentencesRef.current.length > 0 && state.status !== 'idle') {
         sessionIdRef.current += 1;
         void playFromIndex(currentIndexRef.current, sessionIdRef.current);
       }
@@ -457,7 +478,7 @@ export function useKokoroTts() {
         kokoroVoice: next.kokoroVoice,
         macosVoice: next.macosVoice,
       }));
-      if (sentencesRef.current.length > 0 && (state.status === 'playing' || state.status === 'paused')) {
+      if (sentencesRef.current.length > 0 && state.status !== 'idle') {
         sessionIdRef.current += 1;
         void playFromIndex(currentIndexRef.current, sessionIdRef.current);
       }
@@ -472,7 +493,7 @@ export function useKokoroTts() {
       saveTtsPrefs(next);
       prefetchCacheRef.current.clear();
       setState((prev) => ({ ...prev, speed }));
-      if (sentencesRef.current.length > 0 && (state.status === 'playing' || state.status === 'paused')) {
+      if (sentencesRef.current.length > 0 && state.status !== 'idle') {
         sessionIdRef.current += 1;
         void playFromIndex(currentIndexRef.current, sessionIdRef.current);
       }
@@ -487,13 +508,22 @@ export function useKokoroTts() {
       saveTtsPrefs(next);
       prefetchCacheRef.current.clear();
       setState((prev) => ({ ...prev, kokoroUrl }));
-      void refreshVoices(kokoroUrl);
+      if (kokoroProbeTimerRef.current !== null) {
+        window.clearTimeout(kokoroProbeTimerRef.current);
+      }
+      kokoroProbeTimerRef.current = window.setTimeout(() => {
+        void refreshVoices(kokoroUrl);
+      }, 350);
     },
     [refreshVoices]
   );
 
   useEffect(() => {
     return () => {
+      sessionIdRef.current += 1;
+      if (kokoroProbeTimerRef.current !== null) {
+        window.clearTimeout(kokoroProbeTimerRef.current);
+      }
       stopAudio();
     };
   }, [stopAudio]);

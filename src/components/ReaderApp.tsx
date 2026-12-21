@@ -23,6 +23,7 @@ import {
   PanelLeft,
   PanelRight,
   Scissors,
+  Search,
   Settings,
   Sparkles,
   Square,
@@ -35,7 +36,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ArticleViewer } from '@/components/ArticleViewer';
+import { BudgetPopover } from '@/components/BudgetPopover';
 import { ChatPanel } from '@/components/ChatPanel';
+import { FindBar } from '@/components/FindBar';
 import { ImmersiveControls } from '@/components/ImmersiveControls';
 import { LibrarySidebar } from '@/components/LibrarySidebar';
 import { ANNOTATION_COLORS, PdfViewer, type PdfTool } from '@/components/PdfViewer';
@@ -57,6 +60,8 @@ import type {
   NormalizedRect,
   UsageSummary,
 } from '@/types';
+
+const EMPTY_ANNOTATIONS: AnnotationRecord[] = [];
 
 const DEFAULT_IMMERSIVE_SETTINGS: ImmersiveSettings = {
   immersiveMode: false,
@@ -143,6 +148,7 @@ export function ReaderApp() {
   const [activeResizer, setActiveResizer] = useState<'left' | 'right' | null>(null);
 
   const [showAppearance, setShowAppearance] = useState(false);
+  const [showBudget, setShowBudget] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<ImmersiveSettings>(DEFAULT_IMMERSIVE_SETTINGS);
 
@@ -170,10 +176,60 @@ export function ReaderApp() {
   const [toast, setToast] = useState<{ type: 'info' | 'error' | 'warning'; text: string } | null>(null);
   const welcomeFileRef = useRef<HTMLInputElement | null>(null);
   const appearanceRef = useRef<HTMLDivElement | null>(null);
+  const budgetRef = useRef<HTMLDivElement | null>(null);
   const pdfExtractPageTextRef = useRef<((pageNumber: number) => Promise<string>) | null>(null);
 
   // Built-in Kokoro-82M (af_heart) local Web Worker TTS
   const tts = useKokoroTts();
+
+  // In-document Find (Cmd+F) state
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findTotal, setFindTotal] = useState(0);
+  const [findIndex, setFindIndex] = useState(0);
+  const [findSearching, setFindSearching] = useState(false);
+  const [findFocusSeq, setFindFocusSeq] = useState(0);
+
+  const openFindBar = useCallback(() => {
+    setFindOpen(true);
+    setFindFocusSeq((s) => s + 1);
+  }, []);
+
+  const closeFindBar = useCallback(() => {
+    setFindOpen(false);
+    setFindQuery('');
+    setFindTotal(0);
+    setFindIndex(0);
+    setFindSearching(false);
+  }, []);
+
+  const handleFindQueryChange = useCallback((next: string) => {
+    setFindQuery(next);
+    setFindIndex(0);
+  }, []);
+
+  const handleFindNext = useCallback(() => {
+    setFindIndex((prev) => (findTotal > 0 ? (prev + 1) % findTotal : 0));
+  }, [findTotal]);
+
+  const handleFindPrev = useCallback(() => {
+    setFindIndex((prev) => (findTotal > 0 ? (prev - 1 + findTotal) % findTotal : 0));
+  }, [findTotal]);
+
+  const handleArticleSearchResults = useCallback((total: number) => {
+    setFindTotal(total);
+    setFindSearching(false);
+    setFindIndex((prev) => (total === 0 ? 0 : Math.min(prev, total - 1)));
+  }, []);
+
+  const handlePdfSearchResults = useCallback((total: number, searching: boolean) => {
+    setFindSearching(searching);
+    if (!searching) {
+      setFindTotal(total);
+      setFindIndex((prev) => (total === 0 ? 0 : Math.min(prev, total - 1)));
+    }
+  }, []);
 
   const showToast = useCallback(
     (text: string, type: 'info' | 'error' | 'warning' = 'info') => {
@@ -260,7 +316,7 @@ export function ReaderApp() {
         }
       }
     },
-    [showToast]
+    [showToast, closeFindBar]
   );
 
   const refreshUsageOnly = useCallback(async () => {
@@ -389,6 +445,7 @@ export function ReaderApp() {
 
   const openDocument = useCallback(
     async (id: string) => {
+      closeFindBar();
       setLoadingDoc(true);
       setSelection(null);
       setInlineLinkStack([]);
@@ -420,7 +477,7 @@ export function ReaderApp() {
         setLoadingDoc(false);
       }
     },
-    [showToast]
+    [showToast, closeFindBar]
   );
 
   const handleUploadFile = async (file: File) => {
@@ -466,6 +523,8 @@ export function ReaderApp() {
   };
 
   const handleCloseViewer = useCallback(() => {
+    closeFindBar();
+    tts.stop();
     setActiveDoc(null);
     setInlineLinkStack([]);
     originalScrollTopRef.current = 0;
@@ -479,7 +538,7 @@ export function ReaderApp() {
     if (settings.immersiveMode) {
       updateSettings({ ...settings, immersiveMode: false });
     }
-  }, [settings, updateSettings]);
+  }, [settings, updateSettings, closeFindBar, tts]);
 
   const handleOpenLinkInApp = useCallback(
     async (url: string) => {
@@ -553,6 +612,7 @@ export function ReaderApp() {
         throw new Error(data.error || 'Failed to delete document.');
       }
       if (activeDoc?.id === id) {
+        closeFindBar();
         tts.stop();
         setActiveDoc(null);
         setMessages([]);
@@ -578,7 +638,7 @@ export function ReaderApp() {
         ...prev,
         {
           type: 'image',
-          mimeType: 'image/png',
+          mimeType: dataUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/png',
           dataUrl,
           label: `Page ${pageNumber} snip`,
           pageNumber,
@@ -587,7 +647,7 @@ export function ReaderApp() {
       setShowChat(true);
       showToast(`Captured region from page ${pageNumber} — ask about it in chat.`);
     },
-    [showToast]
+    [showToast, closeFindBar]
   );
 
   const handleArticleImageAsk = useCallback(
@@ -596,7 +656,7 @@ export function ReaderApp() {
         ...prev,
         {
           type: 'image',
-          mimeType: 'image/png',
+          mimeType: dataUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/png',
           dataUrl,
           label: label || 'Document image',
         },
@@ -604,7 +664,7 @@ export function ReaderApp() {
       setShowChat(true);
       showToast('Attached image to chat.');
     },
-    [showToast]
+    [showToast, closeFindBar]
   );
 
   const handleAskInChat = useCallback(
@@ -619,11 +679,11 @@ export function ReaderApp() {
   );
 
   const handleSpeakSelection = useCallback(
-    (text: string, pageNumber: number | null) => {
-      const label = pageNumber ? `Selection (p. ${pageNumber})` : 'Selection';
+    (text: string, pageNumber: number | null, customLabel?: string) => {
+      const label = customLabel || (pageNumber ? `Selection (p. ${pageNumber})` : 'Selection');
       const ok = tts.speak(text, label);
       if (!ok) {
-        showToast('No readable text in selection.', 'warning');
+        showToast('No readable text found.', 'warning');
       }
     },
     [showToast, tts]
@@ -774,6 +834,8 @@ export function ReaderApp() {
         welcomeFileRef.current?.click();
       } else if (action === 'save-bundle') {
         handleSaveBundle();
+      } else if (action === 'open-find') {
+        if (activeDoc) openFindBar();
       } else if (action === 'zoom-in') {
         setPdfZoom((z) => Math.min(3.0, +(z + 0.15).toFixed(2)));
         setSettings((prev) => ({ ...prev, fontSize: Math.min(32, prev.fontSize + 1) }));
@@ -785,7 +847,7 @@ export function ReaderApp() {
         setSettings((prev) => ({ ...prev, fontSize: 18 }));
       }
     });
-  }, [toggleLibraryPanel, handleSaveBundle]);
+  }, [toggleLibraryPanel, handleSaveBundle, openFindBar, activeDoc]);
 
   // Listen for .greader / .pdf files double-clicked in macOS Finder
   useEffect(() => {
@@ -798,17 +860,20 @@ export function ReaderApp() {
     });
   }, [refreshDocuments, openDocument, showToast]);
 
-  // Close Appearance popover when clicking anywhere outside it
+  // Close Appearance or Budget popover when clicking anywhere outside it
   useEffect(() => {
-    if (!showAppearance) return;
+    if (!showAppearance && !showBudget) return;
     const handleOutsideClick = (e: MouseEvent) => {
-      if (appearanceRef.current && !appearanceRef.current.contains(e.target as Node)) {
+      if (showAppearance && appearanceRef.current && !appearanceRef.current.contains(e.target as Node)) {
         setShowAppearance(false);
+      }
+      if (showBudget && budgetRef.current && !budgetRef.current.contains(e.target as Node)) {
+        setShowBudget(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick, true);
     return () => document.removeEventListener('mousedown', handleOutsideClick, true);
-  }, [showAppearance]);
+  }, [showAppearance, showBudget]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -820,11 +885,25 @@ export function ReaderApp() {
         target?.tagName === 'SELECT' ||
         target?.isContentEditable;
 
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        if (activeDoc) {
+          e.preventDefault();
+          openFindBar();
+        }
+        return;
+      }
+
       if (e.key === 'Escape') {
-        if (activeTool !== 'select') {
+        if (showSettings) {
+          setShowSettings(false);
+        } else if (findOpen) {
+          closeFindBar();
+        } else if (activeTool !== 'select') {
           setActiveTool('select');
         } else if (selection) {
           setSelection(null);
+        } else if (showBudget) {
+          setShowBudget(false);
         } else if (showAppearance) {
           setShowAppearance(false);
         } else if (settings.immersiveMode) {
@@ -852,7 +931,7 @@ export function ReaderApp() {
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [activeTool, selection, showAppearance, settings, activeDoc, updateSettings]);
+  }, [activeTool, selection, showSettings, showBudget, showAppearance, settings, activeDoc, updateSettings, findOpen, openFindBar, closeFindBar]);
 
   const toggleImmersive = () => {
     const nextImmersive = !settings.immersiveMode;
@@ -1033,27 +1112,45 @@ export function ReaderApp() {
             </button>
           )}
 
-          {/* Monthly EUR Spend Badge */}
-          <button
-            type="button"
-            onClick={() => setShowSettings(true)}
-            className={`hidden lg:inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-80 cursor-pointer ${
-              usage?.budgetExceeded
-                ? 'bg-red-500/15 text-red-600'
-                : budgetPct >= 80
-                  ? 'bg-amber-500/15 text-amber-600'
-                  : ''
-            }`}
-            style={
-              !usage?.budgetExceeded && budgetPct < 80
-                ? { background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }
-                : undefined
-            }
-            title="Estimated monthly Gemini API spend vs. your EUR alert limit"
-          >
-            {usage?.budgetExceeded && <AlertTriangle className="h-3 w-3" />}
-            €{spentEur.toFixed(2)} / €{limitEur.toFixed(0)}
-          </button>
+          {/* Monthly EUR Spend Badge + Dedicated Cost-Only Popover */}
+          <div ref={budgetRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setShowBudget((v) => !v);
+                setShowAppearance(false);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-80 cursor-pointer ${
+                usage?.budgetExceeded
+                  ? 'bg-red-500/15 text-red-600'
+                  : budgetPct >= 80
+                    ? 'bg-amber-500/15 text-amber-600'
+                    : ''
+              }`}
+              style={
+                !usage?.budgetExceeded && budgetPct < 80
+                  ? {
+                      background: showBudget ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                      color: showBudget ? 'var(--accent)' : 'var(--text-secondary)',
+                    }
+                  : undefined
+              }
+              title="Monthly Gemini API spend & alert limit"
+            >
+              {usage?.budgetExceeded && <AlertTriangle className="h-3 w-3" />}
+              €{spentEur.toFixed(2)} / €{limitEur.toFixed(0)}
+            </button>
+
+            {showBudget && (
+              <div className="absolute right-0 top-10 z-50">
+                <BudgetPopover
+                  usage={usage}
+                  appSettings={appSettings}
+                  onLimitSaved={refreshConfigAndModels}
+                />
+              </div>
+            )}
+          </div>
 
           {/* Appearance Popover Anchor */}
           <div ref={appearanceRef} className="relative">
@@ -1081,6 +1178,22 @@ export function ReaderApp() {
               </div>
             )}
           </div>
+
+          {activeDoc && (
+            <button
+              type="button"
+              onClick={() => (findOpen ? closeFindBar() : openFindBar())}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors hover:opacity-80 cursor-pointer"
+              style={{
+                background: findOpen ? 'var(--accent-soft)' : 'transparent',
+                color: findOpen ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title="Find in document (⌘F)"
+              aria-label="Find in document"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+          )}
 
           {activeDoc && (
             <button
@@ -1204,10 +1317,10 @@ export function ReaderApp() {
             )}
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
+              onClick={() => setShowBudget(true)}
               className="rounded-lg border border-red-500/40 px-2.5 py-1 text-[11px] font-medium hover:bg-red-500/10 cursor-pointer"
             >
-              View in Settings
+              View Budget
             </button>
             <button
               type="button"
@@ -1374,15 +1487,20 @@ export function ReaderApp() {
                         </div>
                       )}
                       <ArticleViewer
+                        key={inlineDocRecord.id}
                         doc={inlineDocRecord}
                         settings={settings}
-                        annotations={[]}
+                        annotations={EMPTY_ANNOTATIONS}
                         onFontSizeChange={(nextSize) =>
                           updateSettings({ ...settings, fontSize: nextSize })
                         }
                         onOpenLinkInApp={handleOpenLinkInApp}
                         onTextSelect={setSelection}
                         onImageAsk={handleArticleImageAsk}
+                        searchQuery={findOpen ? findQuery : ''}
+                        searchCaseSensitive={findCaseSensitive}
+                        searchMatchIndex={findIndex}
+                        onSearchResultsChange={handleArticleSearchResults}
                       />
                     </div>
                   </div>
@@ -1407,6 +1525,10 @@ export function ReaderApp() {
                   onCreateAnnotation={handleCreateAnnotation}
                   onDeleteAnnotation={handleDeleteAnnotation}
                   onTextSelect={setSelection}
+                  searchQuery={findOpen ? findQuery : ''}
+                  searchCaseSensitive={findCaseSensitive}
+                  searchMatchIndex={findIndex}
+                  onSearchResultsChange={handlePdfSearchResults}
                 />
 
                 {/* Floating Bottom Annotation Dock for PDFs */}
@@ -1493,6 +1615,7 @@ export function ReaderApp() {
                   </div>
                 )}
                 <ArticleViewer
+                  key={activeDoc.id}
                   doc={activeDoc}
                   settings={settings}
                   annotations={annotations}
@@ -1506,6 +1629,10 @@ export function ReaderApp() {
                   onOpenLinkInApp={handleOpenLinkInApp}
                   onTextSelect={setSelection}
                   onImageAsk={handleArticleImageAsk}
+                  searchQuery={findOpen ? findQuery : ''}
+                  searchCaseSensitive={findCaseSensitive}
+                  searchMatchIndex={findIndex}
+                  onSearchResultsChange={handleArticleSearchResults}
                 />
               </div>
             )
@@ -1623,6 +1750,27 @@ export function ReaderApp() {
             </div>
           )}
 
+          {/* Floating Find-in-Document Bar (Cmd+F) */}
+          {activeDoc && (
+            <FindBar
+              open={findOpen}
+              query={findQuery}
+              caseSensitive={findCaseSensitive}
+              totalMatches={findTotal}
+              currentIndex={findIndex}
+              searching={findSearching}
+              focusSeq={findFocusSeq}
+              onQueryChange={handleFindQueryChange}
+              onToggleCaseSensitive={() => {
+                setFindCaseSensitive((v) => !v);
+                setFindIndex(0);
+              }}
+              onPrev={handleFindPrev}
+              onNext={handleFindNext}
+              onClose={closeFindBar}
+            />
+          )}
+
           {/* Floating Read Aloud Player Bar */}
           <TtsPlayerBar
             state={tts.state}
@@ -1668,6 +1816,7 @@ export function ReaderApp() {
 
             <div className="flex-1 min-w-0 h-full">
               <ChatPanel
+                key={activeDoc.id}
                 doc={activeDoc}
                 messages={messages}
                 annotations={annotations}
@@ -1697,6 +1846,13 @@ export function ReaderApp() {
                 onUsageUpdate={refreshUsageOnly}
                 onOpenSettings={() => setShowSettings(true)}
                 apiConfigured={apiConfigured}
+                activeTtsSourceId={tts.state.activeSourceId}
+                ttsStatus={tts.state.status}
+                onSpeakMessage={(msgId, content) => {
+                  const ok = tts.speak(content, 'AI Response', `msg:${msgId}`);
+                  if (!ok) showToast('No readable text found in this response.', 'warning');
+                }}
+                onToggleTtsPlayPause={tts.togglePlayPause}
               />
             </div>
           </div>
@@ -1748,7 +1904,6 @@ export function ReaderApp() {
         maskedKey={maskedKey}
         appSettings={appSettings}
         llamaStatus={llamaStatus}
-        usage={usage}
         onConfigSaved={refreshConfigAndModels}
         ttsState={tts.state}
         onTtsEngineChange={tts.setEngine}

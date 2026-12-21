@@ -3,19 +3,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
+  Check,
+  ChevronDown,
   Cpu,
   ImagePlus,
   Loader2,
   MessageSquare,
+  Pause,
   RefreshCw,
   Scissors,
   Send,
   Sparkles,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { ANNOTATION_COLORS } from '@/components/PdfViewer';
+import type { TtsPlaybackStatus } from '@/lib/kokoroTts';
 import type {
   AnnotationKind,
   AnnotationRecord,
@@ -57,6 +62,10 @@ interface ChatPanelProps {
   onUsageUpdate: () => void;
   onOpenSettings: () => void;
   apiConfigured: boolean;
+  activeTtsSourceId?: string | null;
+  ttsStatus?: TtsPlaybackStatus;
+  onSpeakMessage?: (msgId: string, content: string) => void;
+  onToggleTtsPlayPause?: () => void;
 }
 
 const STARTER_PROMPTS = [
@@ -90,6 +99,10 @@ export function ChatPanel({
   onUsageUpdate,
   onOpenSettings,
   apiConfigured,
+  activeTtsSourceId,
+  ttsStatus,
+  onSpeakMessage,
+  onToggleTtsPlayPause,
 }: ChatPanelProps) {
   const [activeTab, setActiveTab] = useState<'chat' | 'notes'>('chat');
   const [streaming, setStreaming] = useState(false);
@@ -228,9 +241,14 @@ export function ChatPanel({
     onClearAttachments();
 
     try {
+      streamAbortRef.current?.abort();
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+
       const response = await fetch(`/api/documents/${doc.id}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           prompt: prompt || 'Explain this visual region from the document in detail.',
           model: selectedModel,
@@ -303,6 +321,38 @@ export function ChatPanel({
   };
 
   const [confirmClear, setConfirmClear] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const modelMenuRef = useRef<HTMLDivElement | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModelMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside, true);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside, true);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [modelMenuOpen]);
+
+  const activeModelObj = models.find((m) => m.id === selectedModel);
+  const activeModelLabel =
+    activeModelObj?.displayName ||
+    (selectedModel.startsWith('llama::') ? selectedModel.slice(7) : selectedModel);
 
   useEffect(() => {
     if (!confirmClear) return;
@@ -311,9 +361,14 @@ export function ChatPanel({
   }, [confirmClear]);
 
   const handleClearChat = async () => {
-    await fetch(`/api/documents/${doc.id}/messages`, { method: 'DELETE' });
-    onMessagesChange([]);
-    setConfirmClear(false);
+    try {
+      const res = await fetch(`/api/documents/${doc.id}/messages`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to clear conversation.');
+      onMessagesChange([]);
+      setConfirmClear(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear conversation.');
+    }
   };
 
   return (
@@ -326,7 +381,7 @@ export function ChatPanel({
     >
       {/* Top Header: Tabs + Model Selector */}
       <div
-        className="flex items-center justify-between gap-2 border-b px-3 py-2.5"
+        className="flex items-center justify-between gap-1.5 border-b px-2.5 py-2"
         style={{ borderColor: 'var(--border-color)' }}
       >
         <div
@@ -336,7 +391,7 @@ export function ChatPanel({
           <button
             type="button"
             onClick={() => setActiveTab('chat')}
-            className="flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+            className="flex items-center gap-1 rounded-md px-2 py-1 transition-colors cursor-pointer"
             style={{
               background: activeTab === 'chat' ? 'var(--bg-elevated)' : 'transparent',
               color: activeTab === 'chat' ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -348,7 +403,7 @@ export function ChatPanel({
           <button
             type="button"
             onClick={() => setActiveTab('notes')}
-            className="flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+            className="flex items-center gap-1 rounded-md px-2 py-1 transition-colors cursor-pointer"
             style={{
               background: activeTab === 'notes' ? 'var(--bg-elevated)' : 'transparent',
               color: activeTab === 'notes' ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -358,7 +413,7 @@ export function ChatPanel({
             Notes
             {annotations.length > 0 && (
               <span
-                className="rounded-full px-1.5 text-[10px]"
+                className="rounded-full px-1 text-[10px]"
                 style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
               >
                 {annotations.length}
@@ -367,43 +422,117 @@ export function ChatPanel({
           </button>
         </div>
 
-        <div className="flex items-center gap-1 min-w-0">
-          <select
-            value={selectedModel}
-            onChange={(e) => onSelectModel(e.target.value)}
-            className="max-w-[175px] truncate rounded-lg border px-2 py-1 text-xs outline-none cursor-pointer"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-primary)',
-            }}
-            title="Select Gemini or Local llama.cpp Model"
-          >
-            {models.length === 0 ? (
-              <option value={selectedModel}>{selectedModel}</option>
-            ) : (
-              <>
-                {geminiModels.length > 0 && (
-                  <optgroup label="Google Gemini (API)">
-                    {geminiModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </optgroup>
+        <div className="flex flex-1 items-center justify-end gap-1 min-w-0">
+          {/* Custom Downward Model Picker (truncates cleanly when chat pane is narrow so Refresh never overflows) */}
+          <div ref={modelMenuRef} className="relative flex-1 min-w-0 max-w-[180px]">
+            <button
+              type="button"
+              onClick={() => setModelMenuOpen((v) => !v)}
+              className="flex w-full min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1 text-xs font-medium outline-none transition-colors hover:opacity-85 cursor-pointer"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: modelMenuOpen ? 'var(--accent)' : 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+              title={`Active model: ${activeModelLabel}`}
+            >
+              <span className="flex min-w-0 items-center gap-1">
+                {isLocalSelected ? (
+                  <Cpu className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
                 )}
-                {localModels.length > 0 && (
-                  <optgroup label="Local (llama.cpp · €0)">
-                    {localModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </optgroup>
+                <span className="truncate">{activeModelLabel}</span>
+              </span>
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 transition-transform ${modelMenuOpen ? 'rotate-180' : ''}`}
+                style={{ color: 'var(--text-muted)' }}
+              />
+            </button>
+
+            {modelMenuOpen && (
+              <div
+                className="absolute right-0 top-full z-50 mt-1.5 w-72 max-h-80 overflow-y-auto rounded-xl border p-1.5 shadow-2xl"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {models.length === 0 ? (
+                  <div className="px-2.5 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    {activeModelLabel}
+                  </div>
+                ) : (
+                  <>
+                    {geminiModels.length > 0 && (
+                      <div className="mb-1">
+                        <div
+                          className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Google Gemini (API)
+                        </div>
+                        {geminiModels.map((m) => {
+                          const active = m.id === selectedModel;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                onSelectModel(m.id);
+                                setModelMenuOpen(false);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:opacity-90 cursor-pointer"
+                              style={{
+                                background: active ? 'var(--accent-soft)' : 'transparent',
+                                color: active ? 'var(--accent)' : 'var(--text-primary)',
+                              }}
+                            >
+                              <span className="truncate font-medium">{m.displayName}</span>
+                              {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {localModels.length > 0 && (
+                      <div>
+                        <div
+                          className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Local (llama.cpp · €0)
+                        </div>
+                        {localModels.map((m) => {
+                          const active = m.id === selectedModel;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                onSelectModel(m.id);
+                                setModelMenuOpen(false);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:opacity-90 cursor-pointer"
+                              style={{
+                                background: active ? 'var(--accent-soft)' : 'transparent',
+                                color: active ? 'var(--accent)' : 'var(--text-primary)',
+                              }}
+                            >
+                              <span className="truncate font-medium">{m.displayName}</span>
+                              {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 )}
-              </>
+              </div>
             )}
-          </select>
+          </div>
 
           <button
             type="button"
@@ -512,7 +641,21 @@ export function ChatPanel({
               </div>
             )}
 
-            {messages.map((msg) => (
+            {messages.map((msg) => {
+              const isThisSpeaking =
+                msg.role === 'assistant' &&
+                Boolean(activeTtsSourceId && activeTtsSourceId === `msg:${msg.id}`) &&
+                ttsStatus !== 'idle';
+              const isThisPlaying = isThisSpeaking && ttsStatus === 'playing';
+              const isThisLoading = isThisSpeaking && ttsStatus === 'synthesizing';
+              const isThisPaused = isThisSpeaking && ttsStatus === 'paused';
+              const modelShort = msg.model
+                ? msg.model.startsWith('llama::')
+                  ? `${msg.model.slice(7).split('/').pop()?.replace(/\.gguf$/i, '') || msg.model.slice(7)} (Local)`
+                  : msg.model
+                : null;
+
+              return (
               <div
                 key={msg.id}
                 className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
@@ -526,11 +669,73 @@ export function ChatPanel({
                       ? { background: 'var(--accent)', color: '#ffffff' }
                       : {
                           background: 'var(--bg-surface)',
-                          borderColor: 'var(--border-color)',
+                          borderColor: isThisSpeaking ? 'var(--accent)' : 'var(--border-color)',
                           color: 'var(--text-primary)',
                         }
                   }
                 >
+                  {msg.role === 'assistant' && msg.content.trim().length > 0 && (
+                    <div
+                      className="mb-2 flex items-center justify-between gap-2 border-b pb-1.5"
+                      style={{ borderColor: 'var(--border-color)' }}
+                    >
+                      <span
+                        className="truncate text-[10px] font-medium"
+                        style={{ color: 'var(--text-muted)' }}
+                        title={modelShort || 'Assistant'}
+                      >
+                        {modelShort || 'Assistant'}
+                        {msg.prompt_tokens + msg.output_tokens > 0
+                          ? ` · ${(msg.prompt_tokens + msg.output_tokens).toLocaleString()} tok`
+                          : ''}
+                      </span>
+
+                      {onSpeakMessage && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isThisPlaying || isThisPaused) {
+                              onToggleTtsPlayPause?.();
+                            } else {
+                              onSpeakMessage(msg.id, msg.content);
+                            }
+                          }}
+                          disabled={isThisLoading}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors hover:opacity-85 disabled:opacity-60 cursor-pointer"
+                          style={{
+                            background: isThisSpeaking ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                            color: isThisSpeaking ? 'var(--accent)' : 'var(--text-secondary)',
+                          }}
+                          title={
+                            isThisPlaying
+                              ? 'Pause reading response'
+                              : isThisPaused
+                                ? 'Resume reading response'
+                                : 'Listen to this response'
+                          }
+                          aria-label={isThisPlaying ? 'Pause reading response' : 'Listen to response'}
+                        >
+                          {isThisLoading ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : isThisPlaying ? (
+                            <Pause className="h-3 w-3" />
+                          ) : (
+                            <Volume2 className="h-3 w-3" />
+                          )}
+                          <span>
+                            {isThisLoading
+                              ? 'Loading'
+                              : isThisPlaying
+                                ? 'Pause'
+                                : isThisPaused
+                                  ? 'Resume'
+                                  : 'Listen'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {msg.quote && (
                     <div
                       className="mb-2 rounded-lg border-l-2 px-2.5 py-1.5 text-xs italic opacity-90"
@@ -576,19 +781,9 @@ export function ChatPanel({
                     <p className="whitespace-pre-wrap leading-relaxed text-[13px]">{msg.content}</p>
                   )}
                 </div>
-
-                {msg.role === 'assistant' && msg.model && (
-                  <span className="mt-1 px-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                    {msg.model.startsWith('llama::')
-                      ? `${msg.model.slice(7)} (Local)`
-                      : msg.model}
-                    {msg.prompt_tokens + msg.output_tokens > 0
-                      ? ` · ${(msg.prompt_tokens + msg.output_tokens).toLocaleString()} tokens`
-                      : ''}
-                  </span>
-                )}
               </div>
-            ))}
+              );
+            })}
 
             {/* Streaming Assistant Bubble */}
             {streaming && (

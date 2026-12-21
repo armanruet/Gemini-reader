@@ -905,11 +905,13 @@ struct NotifyBody {
 }
 
 async fn api_desktop_notify(Json(payload): Json<NotifyBody>) -> Response {
-    let title = payload
-        .title
-        .unwrap_or_else(|| "Gemini Reader".to_string())
-        .replace('"', "\\\"");
-    let body = payload.body.unwrap_or_default().replace('"', "\\\"");
+    let escape_as = |s: &str| {
+        s.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace(['\r', '\n'], " ")
+    };
+    let title = escape_as(payload.title.as_deref().unwrap_or("Gemini Reader"));
+    let body = escape_as(payload.body.as_deref().unwrap_or(""));
     let script = format!("display notification \"{body}\" with title \"{title}\"");
     let _ = Command::new("/usr/bin/osascript")
         .arg("-e")
@@ -1241,7 +1243,7 @@ async fn api_desktop_memory() -> Response {
     }
 
     if let Ok(out) = Command::new("/bin/ps")
-        .args(["-axo", "pid=,ppid=,rss="])
+        .args(["-axo", "pid=,ppid=,rss=,comm="])
         .output()
         .await
     {
@@ -1251,12 +1253,23 @@ async fn api_desktop_memory() -> Response {
             let Some(p_str) = parts.next() else { continue };
             let Some(pp_str) = parts.next() else { continue };
             let Some(rss_str) = parts.next() else { continue };
+            let comm = parts.next().unwrap_or("");
             let Ok(p) = p_str.parse::<u32>() else { continue };
             let Ok(pp) = pp_str.parse::<u32>() else { continue };
             let Ok(rss) = rss_str.parse::<u64>() else { continue };
             if p == pid {
                 rust_kb = rss;
             } else if coalition_pids.contains(&p) || pp == pid {
+                // Skip transient helper commands spawned by our own backend (ps, say, lsappinfo, osascript)
+                if comm.ends_with("/ps")
+                    || comm == "ps"
+                    || comm.ends_with("/say")
+                    || comm == "say"
+                    || comm.ends_with("/lsappinfo")
+                    || comm.ends_with("/osascript")
+                {
+                    continue;
+                }
                 webkit_kb += rss;
             }
         }
@@ -1303,10 +1316,9 @@ fn mime_for_path(path: &std::path::Path) -> &'static str {
 
 async fn serve_static_ui(State(st): State<ServerState>, uri: Uri) -> Response {
     let raw_path = uri.path().trim_start_matches('/');
-    let decoded = url::form_urlencoded::parse(raw_path.as_bytes())
-        .map(|(k, _)| k.into_owned())
-        .next()
-        .unwrap_or_else(|| raw_path.to_string());
+    if raw_path.starts_with("api/") || raw_path == "api" {
+        return json_err(StatusCode::NOT_FOUND, "API route not found.");
+    }
     let rel = if raw_path.is_empty() {
         "index.html"
     } else if raw_path.contains("..") {
@@ -1314,7 +1326,6 @@ async fn serve_static_ui(State(st): State<ServerState>, uri: Uri) -> Response {
     } else {
         raw_path
     };
-    let _ = decoded;
 
     let mut target = st.ui_dir.join(rel);
     if target.is_dir() {

@@ -20,6 +20,10 @@ interface ArticleViewerProps {
     rect: { x: number; y: number };
   }) => void;
   onImageAsk: (dataUrl: string, label?: string) => void;
+  searchQuery?: string;
+  searchCaseSensitive?: boolean;
+  searchMatchIndex?: number;
+  onSearchResultsChange?: (total: number) => void;
 }
 
 const FONT_CLASS_MAP = {
@@ -81,6 +85,74 @@ function applyInlineAnnotation(root: HTMLElement, ann: AnnotationRecord) {
   }
 }
 
+function clearFindMarks(root: HTMLElement) {
+  const marks = root.querySelectorAll('mark[data-find-match]');
+  marks.forEach((mark) => {
+    const parent = mark.parentNode;
+    if (!parent) return;
+    while (mark.firstChild) {
+      parent.insertBefore(mark.firstChild, mark);
+    }
+    parent.removeChild(mark);
+    parent.normalize();
+  });
+}
+
+function applyFindHighlights(
+  root: HTMLElement,
+  query: string,
+  caseSensitive: boolean
+): HTMLElement[] {
+  const needle = query.trim();
+  if (!needle) return [];
+  const compareNeedle = caseSensitive ? needle : needle.toLowerCase();
+
+  // Collect text nodes first so modifying DOM while iterating never skips or loops
+  const textNodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node: Text | null;
+  while ((node = walker.nextNode() as Text | null)) {
+    if (!node.nodeValue || !node.nodeValue.trim()) continue;
+    if (
+      node.parentElement?.closest(
+        'button, script, style, svg, math, .katex-mathml, .mermaid-svg-host, mark[data-find-match]'
+      )
+    ) {
+      continue;
+    }
+    textNodes.push(node);
+  }
+
+  const createdMarks: HTMLElement[] = [];
+  for (const textNode of textNodes) {
+    const raw = textNode.nodeValue || '';
+    const hay = caseSensitive ? raw : raw.toLowerCase();
+    if (!hay.includes(compareNeedle)) continue;
+
+    const frag = document.createDocumentFragment();
+    let cursor = 0;
+    let idx = hay.indexOf(compareNeedle, cursor);
+    while (idx !== -1) {
+      if (idx > cursor) {
+        frag.appendChild(document.createTextNode(raw.slice(cursor, idx)));
+      }
+      const mark = document.createElement('mark');
+      mark.setAttribute('data-find-match', String(createdMarks.length));
+      mark.textContent = raw.slice(idx, idx + needle.length);
+      frag.appendChild(mark);
+      createdMarks.push(mark);
+      cursor = idx + needle.length;
+      idx = hay.indexOf(compareNeedle, cursor);
+    }
+    if (cursor < raw.length) {
+      frag.appendChild(document.createTextNode(raw.slice(cursor)));
+    }
+    textNode.parentNode?.replaceChild(frag, textNode);
+  }
+
+  return createdMarks;
+}
+
 export function ArticleViewer({
   doc,
   settings,
@@ -91,10 +163,15 @@ export function ArticleViewer({
   onOpenLinkInApp,
   onTextSelect,
   onImageAsk,
+  searchQuery = '',
+  searchCaseSensitive = false,
+  searchMatchIndex = 0,
+  onSearchResultsChange,
 }: ArticleViewerProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const findMarksRef = useRef<HTMLElement[]>([]);
   const fontSizeRef = useRef(settings.fontSize);
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
   const [hoveredImg, setHoveredImg] = useState<{
@@ -171,6 +248,44 @@ export function ArticleViewer({
       clearInlineMarks(body);
     };
   }, [annotations, doc.id, doc.content_html, doc.content_text]);
+
+  // In-document Find (Cmd+F): highlight all matches across title + article body
+  useEffect(() => {
+    const root = articleRef.current;
+    if (!root) return;
+    clearFindMarks(root);
+    findMarksRef.current = [];
+
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      onSearchResultsChange?.(0);
+      return;
+    }
+
+    const marks = applyFindHighlights(root, trimmed, searchCaseSensitive);
+    findMarksRef.current = marks;
+    onSearchResultsChange?.(marks.length);
+
+    return () => {
+      clearFindMarks(root);
+      findMarksRef.current = [];
+    };
+  }, [searchQuery, searchCaseSensitive, doc.id, doc.content_html, doc.content_text, annotations, onSearchResultsChange]);
+
+  // Highlight and scroll to the active Find match
+  useEffect(() => {
+    const marks = findMarksRef.current;
+    if (marks.length === 0) return;
+    const safeIdx = ((searchMatchIndex % marks.length) + marks.length) % marks.length;
+    marks.forEach((m, i) => {
+      if (i === safeIdx) {
+        m.setAttribute('data-find-active', 'true');
+      } else {
+        m.removeAttribute('data-find-active');
+      }
+    });
+    marks[safeIdx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [searchMatchIndex, searchQuery, searchCaseSensitive, doc.id, doc.content_html, doc.content_text, annotations]);
 
   // Manage Paragraph Focus spotlight class + j/k navigation
   useEffect(() => {

@@ -32,7 +32,7 @@ interface SelectionPopoverProps {
   };
   onClose: () => void;
   onAskInChat: (quote: string, pageNumber: number | null, initialPrompt?: string) => void;
-  onSpeak?: (text: string, pageNumber: number | null) => void;
+  onSpeak?: (text: string, pageNumber: number | null, label?: string) => void;
   onSaveAnnotation: (payload: {
     kind: AnnotationKind;
     color: AnnotationColor;
@@ -318,22 +318,43 @@ export function SelectionPopover({
                     <>Gemini · {resultModelInfo.label}</>
                   )}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAskInChat(
-                      selection.text,
-                      selection.pageNumber,
-                      `Let's dig deeper into this passage (${result.action}):`
-                    );
-                    onClose();
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1 text-xs font-medium cursor-pointer hover:underline"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  Continue in Chat
-                  <ArrowRight className="h-3 w-3" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onSpeak && result.text.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSpeak(
+                          result.text,
+                          selection.pageNumber,
+                          `${result.action.charAt(0).toUpperCase() + result.action.slice(1)} (AI)`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors hover:opacity-85 cursor-pointer"
+                      style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                      title={`Listen to ${result.action}`}
+                      aria-label={`Listen to ${result.action}`}
+                    >
+                      <Volume2 className="h-3 w-3" />
+                      Listen
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAskInChat(
+                        selection.text,
+                        selection.pageNumber,
+                        `Let's dig deeper into this passage (${result.action}):`
+                      );
+                      onClose();
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 text-xs font-medium cursor-pointer hover:underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    Continue in Chat
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
               </div>
             </>
           )}

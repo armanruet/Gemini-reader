@@ -86,6 +86,10 @@ interface PdfViewerProps {
     rects: NormalizedRect[];
     rect: { x: number; y: number };
   }) => void;
+  searchQuery?: string;
+  searchCaseSensitive?: boolean;
+  searchMatchIndex?: number;
+  onSearchResultsChange?: (total: number, searching: boolean) => void;
 }
 
 interface DragBox {
@@ -123,6 +127,9 @@ interface PdfPageCardProps {
     rect: { x: number; y: number };
   }) => void;
   registerElement: (pageNumber: number, el: HTMLDivElement | null) => void;
+  searchQuery?: string;
+  searchCaseSensitive?: boolean;
+  activeMatchIndexInPage?: number | null;
 }
 
 function getNormalizedSelectionRects(
@@ -178,10 +185,14 @@ function PdfPageCard({
   onDeleteAnnotation,
   onTextSelect,
   registerElement,
+  searchQuery = '',
+  searchCaseSensitive = false,
+  activeMatchIndexInPage = null,
 }: PdfPageCardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
+  const [textLayerSeq, setTextLayerSeq] = useState(0);
 
   // Base dimensions before page is visited, refined once rendered
   const [basePageSize, setBasePageSize] = useState<{ w: number; h: number }>({
@@ -284,6 +295,9 @@ function PdfPageCard({
           });
           textLayerInstance = tl;
           await tl.render();
+          if (!cancelled) {
+            setTextLayerSeq((s) => s + 1);
+          }
         }
         // Release PDF.js intermediate operator/font caches right after canvas+text render completes
         page.cleanup();
@@ -313,6 +327,66 @@ function PdfPageCard({
       }
     };
   }, [pdf, pageNumber, zoom, isVisible]);
+
+  // Highlight in-document Find (Cmd+F) matches inside this page's PDF.js textLayer
+  useEffect(() => {
+    const textDiv = textLayerRef.current;
+    if (!textDiv || !isVisible) return;
+
+    const existing = textDiv.querySelectorAll('mark[data-find-match]');
+    existing.forEach((mark) => {
+      const parent = mark.parentNode;
+      if (!parent) return;
+      while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+      parent.removeChild(mark);
+      parent.normalize();
+    });
+
+    const needle = searchQuery.trim();
+    if (!needle) return;
+    const compareNeedle = searchCaseSensitive ? needle : needle.toLowerCase();
+
+    const textNodes: Text[] = [];
+    const walker = document.createTreeWalker(textDiv, NodeFilter.SHOW_TEXT);
+    let node: Text | null;
+    while ((node = walker.nextNode() as Text | null)) {
+      if (node.nodeValue) textNodes.push(node);
+    }
+
+    const marks: HTMLElement[] = [];
+    for (const tn of textNodes) {
+      const raw = tn.nodeValue || '';
+      const hay = searchCaseSensitive ? raw : raw.toLowerCase();
+      if (!hay.includes(compareNeedle)) continue;
+
+      const frag = document.createDocumentFragment();
+      let cursor = 0;
+      let idx = hay.indexOf(compareNeedle, cursor);
+      while (idx !== -1) {
+        if (idx > cursor) {
+          frag.appendChild(document.createTextNode(raw.slice(cursor, idx)));
+        }
+        const mark = document.createElement('mark');
+        mark.setAttribute('data-find-match', String(marks.length));
+        mark.textContent = raw.slice(idx, idx + needle.length);
+        frag.appendChild(mark);
+        marks.push(mark);
+        cursor = idx + needle.length;
+        idx = hay.indexOf(compareNeedle, cursor);
+      }
+      if (cursor < raw.length) {
+        frag.appendChild(document.createTextNode(raw.slice(cursor)));
+      }
+      tn.parentNode?.replaceChild(frag, tn);
+    }
+
+    if (activeMatchIndexInPage !== null && marks.length > 0) {
+      const clampedIdx = Math.max(0, Math.min(marks.length - 1, activeMatchIndexInPage));
+      const activeMark = marks[clampedIdx];
+      activeMark.setAttribute('data-find-active', 'true');
+      activeMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [searchQuery, searchCaseSensitive, activeMatchIndexInPage, textLayerSeq, isVisible]);
 
   const handleMouseUpText = () => {
     if (!isVisible || isOverlayTool) return;
@@ -784,6 +858,10 @@ export function PdfViewer({
   onCreateAnnotation,
   onDeleteAnnotation,
   onTextSelect,
+  searchQuery = '',
+  searchCaseSensitive = false,
+  searchMatchIndex = 0,
+  onSearchResultsChange,
 }: PdfViewerProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(11 / 8.5);
@@ -792,7 +870,9 @@ export function PdfViewer({
   const [error, setError] = useState<string | null>(null);
   const [highlightedPage, setHighlightedPage] = useState<number | null>(null);
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
+  const [pdfMatches, setPdfMatches] = useState<Array<{ pageNumber: number; indexInPage: number }>>([]);
   const textExtractedRef = useRef(false);
+  const pageTextsCacheRef = useRef<Map<number, string>>(new Map());
 
   const [pinchPreviewRatio, setPinchPreviewRatio] = useState<number>(1);
   const zoomRef = useRef(zoom);
@@ -832,6 +912,88 @@ export function PdfViewer({
       extractPageTextRef.current = null;
     };
   }, [pdf, extractPageTextRef]);
+
+  // Clear lazy page text search cache when switching PDFs
+  useEffect(() => {
+    pageTextsCacheRef.current.clear();
+    setPdfMatches([]);
+  }, [documentId]);
+
+  // Multi-page PDF Find (Cmd+F): lazily scans page text only when user searches
+  useEffect(() => {
+    let cancelled = false;
+    const needle = searchQuery.trim();
+    if (!pdf || !needle) {
+      setPdfMatches([]);
+      onSearchResultsChange?.(0, false);
+      return;
+    }
+
+    const compareNeedle = searchCaseSensitive ? needle : needle.toLowerCase();
+
+    async function runSearch() {
+      if (!pdf) return;
+      onSearchResultsChange?.(0, true);
+      const found: Array<{ pageNumber: number; indexInPage: number }> = [];
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        if (cancelled) return;
+        let pageText = pageTextsCacheRef.current.get(p);
+        if (pageText === undefined) {
+          try {
+            const page = await pdf.getPage(p);
+            const tc = await page.getTextContent();
+            pageText = (tc.items as Array<{ str?: string }>)
+              .map((item) => item.str || '')
+              .join('\n');
+            pageTextsCacheRef.current.set(p, pageText);
+            page.cleanup();
+          } catch {
+            pageText = '';
+          }
+        }
+        const hay = searchCaseSensitive ? pageText : pageText.toLowerCase();
+        let idx = hay.indexOf(compareNeedle, 0);
+        let inPageIdx = 0;
+        while (idx !== -1) {
+          found.push({ pageNumber: p, indexInPage: inPageIdx });
+          inPageIdx += 1;
+          idx = hay.indexOf(compareNeedle, idx + compareNeedle.length);
+        }
+      }
+
+      if (!cancelled) {
+        setPdfMatches(found);
+        onSearchResultsChange?.(found.length, false);
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      void runSearch();
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pdf, searchQuery, searchCaseSensitive, onSearchResultsChange]);
+
+  const activePdfMatch =
+    pdfMatches.length > 0
+      ? pdfMatches[((searchMatchIndex % pdfMatches.length) + pdfMatches.length) % pdfMatches.length]
+      : null;
+
+  // Scroll to the page containing the active PDF match only when that page isn't already mounted;
+  // for already-visible pages, PdfPageCard centers the exact active <mark> without a scroll race.
+  useEffect(() => {
+    if (!activePdfMatch) return;
+    if (!visiblePages.has(activePdfMatch.pageNumber)) {
+      const el = pageElementsRef.current.get(activePdfMatch.pageNumber);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  }, [activePdfMatch?.pageNumber, activePdfMatch?.indexInPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Single shared IntersectionObserver with tight 300px margin (visible page + 1 neighbor)
   useEffect(() => {
@@ -1196,6 +1358,13 @@ export function PdfViewer({
             onDeleteAnnotation={onDeleteAnnotation}
             onTextSelect={onTextSelect}
             registerElement={registerElement}
+            searchQuery={searchQuery}
+            searchCaseSensitive={searchCaseSensitive}
+            activeMatchIndexInPage={
+              activePdfMatch && activePdfMatch.pageNumber === pageNum
+                ? activePdfMatch.indexInPage
+                : null
+            }
           />
         ))}
       </div>

@@ -398,8 +398,8 @@ pub fn ingest_uploaded_bytes(
         || content_type
             == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     {
-        let file_path = store.save_local_file(&id, ".docx", bytes)?;
         let (clean_html, clean_text) = parse_docx_bytes(bytes)?;
+        let file_path = store.save_local_file(&id, ".docx", bytes)?;
         let excerpt: String = clean_text
             .split_whitespace()
             .collect::<Vec<_>>()
